@@ -6,7 +6,7 @@ The automatic workflow creates a **public** repository if it does not exist. Bot
 
 ## Run the complete workflow
 
-On your Windows x64 machine, install [Git for Windows](https://git-scm.com/downloads/win) and [GitHub CLI](https://cli.github.com/) alongside the build tools listed in the [README](../README.md): Node.js, 64-bit CPython, and Inno Setup 7.0 or newer.
+On your Windows x64 machine, install [Git for Windows](https://git-scm.com/downloads/win) and [GitHub CLI](https://cli.github.com/) alongside the build tools listed in the [README](../README.md): Node.js, Rust 1.100.1 with the x64 MSVC toolchain, Microsoft C++ build tools with a Windows SDK, and Inno Setup 7.0 or newer.
 
 Use your existing GitHub CLI login for **`resrge`**. There is no need to sign in again when that account is already active. Open PowerShell in the source folder and run:
 
@@ -19,16 +19,16 @@ You can also double-click `build-installer.cmd`. It keeps the console open when 
 
 The launcher performs these stages:
 
-1. Checks the build tools, GitHub CLI account, update destination, and existing Git configuration.
-2. Installs the pinned project dependencies, runs the tests, and rebuilds the Python helper.
+1. Preserves any obsolete Python sources in an ignored local backup, synchronizes the Rust package version, and checks the build tools, GitHub CLI account, update destination, and existing Git configuration.
+2. Installs npm dependencies, fetches the locked Cargo dependencies, runs the Rust and Node tests, and compiles the native Rust release helper.
 3. Packages Electron and compiles the installer with Inno Setup 7.
 4. Verifies the generated installer, checksum, and update manifest, then records the completed build against its source files.
 5. Creates `resrge/Uninstallr` if needed, commits the project source, and pushes the current branch and matching version tag.
 6. Uploads the three release assets to a draft, verifies the upload, and then publishes the release.
 
-Repository creation and publication happen after the installer has been built successfully. A failed build returns an error instead of pushing a release. The current `0.1.0-alpha.1` version is published as a prerelease.
+Repository creation and publication happen after the installer has been built successfully. A failed build returns an error instead of pushing a release. The current `0.1.0-alpha.2` version is published as a prerelease.
 
-The source ZIP contains no Git history. For a fresh extraction, the workflow initializes a repository in the project folder. An existing checkout retains its branch and history. The workflow respects `.gitignore`, so dependencies, virtual environments, build output, installer files, and ignored local credentials are excluded from the source commit. Installers are uploaded as Release assets rather than committed to Git.
+The source ZIP contains no Git history. For a fresh extraction, the workflow initializes a repository in the project folder. An existing checkout retains its branch and history. The workflow respects `.gitignore`, so dependencies, legacy-source backups, Cargo target directories, build output, installer files, and ignored local credentials are excluded from the source commit. Installers are uploaded as Release assets rather than committed to Git.
 
 Existing Git commit identity settings are preserved. If they are missing, the publisher uses the verified GitHub login and that account's GitHub no-reply address for this repository only. Authentication reuses GitHub CLI; no access token is written into the source or packaged application.
 
@@ -39,7 +39,7 @@ GitHub documents the repository and release operations in [`gh repo create`](htt
 | Option | Behavior |
 | --- | --- |
 | No options | Build the installer, push source, and publish a GitHub Release. |
-| `--skip-dependencies` | Reuse the existing `.venv` and `node_modules`; still run tests, build, and publish. |
+| `--skip-dependencies` | Skip explicit npm installation and Cargo fetch; still run tests, locked Cargo builds, packaging, and publication. A missing locked crate may still be downloaded during compilation. |
 | `--local-only` | Build the installer without GitHub account checks, repository creation, pushes, or publication. |
 | `--publish-only` | Retry publication of a previous completed default build without recompiling. Its saved build receipt, source, configuration, and assets must still match. |
 | `--no-pause` | Return to the terminal immediately after success or failure. |
@@ -74,11 +74,11 @@ The build writes three related files under `dist/installer`:
 
 | File for the current version | Purpose |
 | --- | --- |
-| `Uninstallr-0.1.0-alpha.1-Setup-x64.exe` | Windows x64 installer |
-| `Uninstallr-0.1.0-alpha.1-Setup-x64.exe.sha256` | Installer SHA-256 checksum |
+| `Uninstallr-0.1.0-alpha.2-Setup-x64.exe` | Windows x64 installer |
+| `Uninstallr-0.1.0-alpha.2-Setup-x64.exe.sha256` | Installer SHA-256 checksum |
 | `latest.json` | Installer version, filename, byte count, platform, architecture, and checksum |
 
-The publisher derives the tag from `package.json`: version `0.1.0-alpha.1` becomes `v0.1.0-alpha.1`. It uses the source commit being published and checks the three files as a set. Keep their generated names intact.
+The publisher derives the tag from `package.json`: version `0.1.0-alpha.2` becomes `v0.1.0-alpha.2`. It uses the source commit being published and checks the three files as a set. Keep their generated names intact.
 
 `package.json` is already configured with `updates.owner` set to `resrge`, `updates.repo` set to `Uninstallr`, and `updates.channel` set to `auto`. You do not need to run a separate update configuration command for this repository.
 
@@ -86,19 +86,54 @@ Installed copies automatically check for a newer eligible release. A download ha
 
 ## Publish the next version
 
-Change the version before publishing another update. For example, after `0.1.0-alpha.1`, run:
+The supplied Rust port is already alpha.2. Build it directly if that version has not been published.
+
+Change the version before publishing another update. For example, after `0.1.0-alpha.2`, run:
 
 ```powershell
 Set-Location "C:\Projects\Uninstallr"
-npm.cmd version 0.1.0-alpha.2 --no-git-tag-version
+npm.cmd version 0.1.0-alpha.3 --no-git-tag-version
 .\build-installer.cmd
 ```
 
-The [npm version command](https://docs.npmjs.com/cli/commands/npm-version) updates both `package.json` and its lockfile. The build workflow creates the source commit and release tag. The application, Python helper, installer, and update metadata all take their version from the package.
+The [npm version command](https://docs.npmjs.com/cli/commands/npm-version) updates `package.json` and its lockfile. Its version hook also updates `helper/Cargo.toml` and the helper package entry in `helper/Cargo.lock`, preserving dependency versions. Keep `--no-git-tag-version`: the build workflow owns the final source commit and release tag. The application, Rust helper, installer, and update metadata share the package version, and mismatches stop the build.
 
 Use a higher version for each published update. Alpha, beta, and release-candidate versions are marked as prereleases; a normal version such as `0.1.0` is a stable release. The workflow does not force-push tags or overwrite published assets.
 
 ## Troubleshooting
+
+### Build succeeds but draft identity validation fails
+
+An earlier publisher could finish the installer, save the successful-build receipt, create the repository, and push the branch/tag, then reject the new GitHub draft before uploading its assets. The installer already built in this case, for example:
+
+```text
+C:\Projects\Uninstallr\dist\installer\Uninstallr-0.1.0-alpha.1-Setup-x64.exe
+```
+
+The faulty check required the release's `target_commitish` field to equal the source commit SHA. GitHub's [release API documentation](https://docs.github.com/en/rest/releases/releases#create-a-release) allows a branch name there and says the field is unused when the Git tag already exists. The corrected publisher verifies the commit resolved by the actual remote tag, along with the saved source/asset identities, instead of using that release field as proof of the tagged commit.
+
+**Recover the existing build before replacing its source files.** Copying the corrected source into the old project first would change the source fingerprint and invalidate its saved receipt. Rebuilding is unnecessary for this publication error.
+
+1. Leave the original `C:\Projects\Uninstallr` folder, its build receipt, Git metadata, and `dist\installer` files unchanged.
+2. Extract the separately supplied `Uninstallr-Publish-Recovery` ZIP outside that folder, for example to `C:\Projects\Uninstallr-Publish-Recovery`.
+3. Run the external launcher from PowerShell:
+
+```powershell
+& "C:\Projects\Uninstallr-Publish-Recovery\resume-publish.cmd"
+```
+
+The launcher defaults to the original project at `C:\Projects\Uninstallr` and reuses the existing `resrge` GitHub CLI login. It reads the original publisher and receipt without changing them, verifies the source, built files, tag, and existing draft, uploads missing matching assets, and publishes that draft. It does not create a repository or a new release, change Git history, rebuild, or bump the version. A mismatched receipt, tag, or asset remains an error.
+
+The older project's regular `build-installer.cmd --publish-only` still uses its older validation; the external launcher is the recovery route for this particular failure. The recovery performs its checks against the actual draft when run; no live draft inspection or successful publication is implied by these instructions.
+
+After recovery confirms publication of `v0.1.0-alpha.1`, apply the Rust source revision, preserving the existing Git metadata. This source is already versioned alpha.2, so build it directly:
+
+```powershell
+Set-Location "C:\Projects\Uninstallr"
+.\build-installer.cmd
+```
+
+Keep the already published `v0.1.0-alpha.1` tag and assets. The normal workflow remains unchanged for later versions.
 
 ### The GitHub account check fails
 

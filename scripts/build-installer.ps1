@@ -5,9 +5,9 @@ Builds the complete Windows x64 application and its Inno Setup installer.
   .\build-installer.cmd --no-pause
   .\build-installer.cmd --skip-dependencies --no-pause
 
-An existing project .venv is reused. Otherwise a project .venv is created with
-the selected Python. UNINSTALLR_PYTHON selects the base interpreter, while all
-build-only Python dependencies are installed into the project .venv.
+The Rust helper is built from the committed Cargo.lock with the pinned Rust
+toolchain. Windows builds use x86_64-pc-windows-msvc and a static CRT.
+Install Microsoft C++ Build Tools and a Windows SDK before running this builder.
 UNINSTALLR_ISCC can point to an existing Inno Setup 7.0+ ISCC.exe.
 Both compiler editions can build this project's native x64 installer.
 
@@ -34,15 +34,6 @@ function Invoke-CheckedNative {
     & $FilePath @Arguments
     if ($LASTEXITCODE -ne 0) {
         throw ($Label + ' failed with exit code ' + $LASTEXITCODE + '. No successful installer build is being reported.')
-    }
-}
-
-function Assert-BuildPython {
-    param([Parameter(Mandatory = $true)]$Info)
-    if ($Info.implementation -ne 'CPython' -or $Info.platform -ne 'win32' -or
-        $Info.bits -ne 64 -or $Info.machine -notin @('AMD64', 'x86_64') -or
-        $Info.version[0] -ne 3 -or $Info.version[1] -lt 11 -or $Info.version[1] -gt 14) {
-        throw 'This installer build requires 64-bit CPython 3.11 through 3.14 for x64 Windows. Select it with UNINSTALLR_PYTHON.'
     }
 }
 
@@ -238,7 +229,6 @@ function Get-WindowsVersion {
 }
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$originalPythonOverride = $env:UNINSTALLR_PYTHON
 $enteredProject = $false
 $stagingDirectory = $null
 $buildSucceeded = $false
@@ -247,7 +237,7 @@ try {
     if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) {
         throw 'Build the installer on Windows x64. No Windows installer can be produced on this host.'
     }
-    . (Join-Path $PSScriptRoot 'python-tools.ps1')
+    . (Join-Path $PSScriptRoot 'rust-tools.ps1')
     Push-Location -LiteralPath $projectRoot
     $enteredProject = $true
 
@@ -262,8 +252,7 @@ try {
     $git = Get-Command 'git.exe' -CommandType Application -ErrorAction SilentlyContinue
     if (-not $git) { throw 'Git for Windows is required by the build verification tests. Install it from https://git-scm.com/downloads/win and open a new terminal.' }
     $compiler = Find-InnoCompiler
-    $basePython = Get-UninstallrPython -ProjectRoot $projectRoot
-    Assert-BuildPython -Info $basePython.Info
+    $toolchain = Assert-UninstallrRust -ProjectRoot $projectRoot
 
     $package = Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json
     $version = [string]$package.version
@@ -271,38 +260,13 @@ try {
     $installerScript = Join-Path $projectRoot 'installer\Uninstallr.iss'
     if (-not (Test-Path -LiteralPath $installerScript -PathType Leaf)) { throw 'installer\Uninstallr.iss is missing. Extract the complete source project.' }
     if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'package-lock.json') -PathType Leaf)) { throw 'package-lock.json is missing. Restore the pinned dependency lock before building.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'helper\Cargo.lock') -PathType Leaf)) { throw 'helper\Cargo.lock is missing. Restore the committed Rust dependency lock before building.' }
     Write-Host ('Uninstallr ' + $version + ' (Windows version ' + $numericVersion + ')')
     Write-Host ('Inno Setup ' + $compiler.VersionLabel + ': ' + $compiler.Path)
-    Write-Host ('Base Python: ' + $basePython.Info.executable)
-
-    $venvDirectory = Join-Path $projectRoot '.venv'
-    $venvPython = Join-Path $venvDirectory 'Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
-        if ($SkipDependencyInstall) { throw 'The project .venv is missing. Run without --skip-dependencies first.' }
-        if (Test-Path -LiteralPath $venvDirectory) { throw 'The existing .venv is incomplete. Rename it or repair it before building; it has not been overwritten.' }
-        Write-BuildStep 'Creating the project Python environment'
-        $basePrefix = @($basePython.Prefix)
-        Invoke-CheckedNative -FilePath $basePython.Command -Arguments ($basePrefix + @('-m', 'venv', $venvDirectory)) -Label 'Python virtual environment creation'
-    }
-
-    # All later helper/test invocations resolve the same project interpreter.
-    $env:UNINSTALLR_PYTHON = $venvPython
-    $buildPython = Get-UninstallrPython -ProjectRoot $projectRoot
-    Assert-BuildPython -Info $buildPython.Info
-    $venvProbe = "import json,sys; print(json.dumps({'prefix':sys.prefix,'base':sys.base_prefix}))"
-    $venvDataText = & $venvPython -I -B -c $venvProbe
-    if ($LASTEXITCODE -ne 0) { throw 'The project Python environment could not be inspected.' }
-    $venvData = $venvDataText | ConvertFrom-Json
-    $reportedPrefix = [System.IO.Path]::GetFullPath([string]$venvData.prefix).TrimEnd([System.IO.Path]::DirectorySeparatorChar)
-    $expectedPrefix = [System.IO.Path]::GetFullPath($venvDirectory).TrimEnd([System.IO.Path]::DirectorySeparatorChar)
-    if ($reportedPrefix -ine $expectedPrefix -or $venvData.prefix -eq $venvData.base) {
-        throw 'The project .venv is not an isolated virtual environment. No Python packages were installed.'
-    }
-    Write-Host ('Build Python: ' + $buildPython.Info.executable)
+    Write-Host ('Rust ' + $toolchain.version + ': ' + $toolchain.host)
 
     if (-not $SkipDependencyInstall) {
-        Write-BuildStep 'Installing pinned dependencies into this project'
-        Invoke-CheckedNative -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', '-r', (Join-Path $projectRoot 'requirements-build.txt')) -Label 'Python build dependencies'
+        Write-BuildStep 'Installing pinned JavaScript dependencies into this project'
         Invoke-CheckedNative -FilePath $npm.Source -Arguments @('ci') -Label 'npm ci'
     }
     else {
@@ -311,14 +275,14 @@ try {
                 throw 'Project dependencies are missing. Run without --skip-dependencies first.'
             }
         }
-        Write-BuildStep 'Reusing existing project dependencies'
+        Write-BuildStep 'Reusing node_modules; Cargo will use its cache and committed lockfile'
     }
 
     Write-BuildStep 'Running application and helper tests'
     Invoke-CheckedNative -FilePath $npm.Source -Arguments @('test') -Label 'Application tests'
 
-    Write-BuildStep 'Rebuilding the Windows helper with the selected Python'
-    # Always rebuild here, including after an interpreter or dependency change.
+    Write-BuildStep 'Building the Windows x64 Rust helper in release mode'
+    # Cargo validates every input, even when it can reuse compiled dependencies.
     & (Join-Path $PSScriptRoot 'build-helper.ps1')
 
     Write-BuildStep 'Packaging the complete Windows application'
@@ -328,9 +292,6 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $portableDirectory $relative) -PathType Leaf)) {
             throw ('The portable package is incomplete: ' + $relative)
         }
-    }
-    if (-not (Test-Path -LiteralPath (Join-Path $portableDirectory 'resources\helper\_internal') -PathType Container)) {
-        throw 'The portable package is missing the Python helper runtime.'
     }
 
     Write-BuildStep 'Compiling the Inno Setup installer'
@@ -395,7 +356,6 @@ catch {
     Write-Host ('BUILD FAILED: ' + $_.Exception.Message) -ForegroundColor Red
 }
 finally {
-    $env:UNINSTALLR_PYTHON = $originalPythonOverride
     if ($stagingDirectory -and (Test-Path -LiteralPath $stagingDirectory)) {
         Remove-Item -LiteralPath $stagingDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }

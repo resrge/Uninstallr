@@ -1,8 +1,8 @@
 {
   "name": "uninstallr",
   "productName": "Uninstallr",
-  "version": "0.1.0-alpha.1",
-  "description": "A local Windows uninstall manager with an Electron interface and Python helper.",
+  "version": "0.1.0-alpha.2",
+  "description": "A local Windows uninstall manager with an Electron interface and native Rust helper.",
   "author": "resrge",
   "repository": {
     "type": "git",
@@ -13,14 +13,19 @@
   "engines": { "node": ">=22.12.0" },
   "updates": { "owner": "resrge", "repo": "Uninstallr", "channel": "auto" },
   "scripts": {
+    "prestart": "node scripts/build-helper.cjs",
     "start": "electron .",
+    "predemo": "node scripts/build-helper.cjs",
     "demo": "electron . --demo",
     "doctor": "node scripts/doctor.cjs",
-    "test": "node --test tests/*.test.cjs && node scripts/test-python.cjs",
+    "test": "node scripts/test-rust.cjs && node --test tests/*.test.cjs",
+    "pretest:node": "node scripts/build-helper.cjs",
     "test:node": "node --test tests/*.test.cjs",
-    "test:python": "node scripts/test-python.cjs",
+    "test:rust": "node scripts/test-rust.cjs",
+    "version": "node scripts/sync-helper-version.cjs",
     "setup": "powershell.exe -NoProfile -File scripts/setup.ps1",
     "build:helper": "powershell.exe -NoProfile -File scripts/build-helper.ps1",
+    "build:helper:dev": "node scripts/build-helper.cjs",
     "build:win": "node scripts/build-win.cjs",
     "build:installer": "cmd.exe /d /c build-installer.cmd --no-pause",
     "configure:updates": "node scripts/configure-updates.cjs"

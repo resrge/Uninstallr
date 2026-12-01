@@ -2,36 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { parseRepository, validateUpdateConfig, windowsVersion } = require('../src/main/update-core.cjs');
+const { helperIsCurrent, verifyVersion, prepareSource } = require('./build-helper.cjs');
 
 const root = path.resolve(__dirname, '..');
-
-function helperSourceHashes(directory = path.join(root, 'helper'), prefix = '') {
-  const hashes = {};
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    const entryPath = path.join(directory, entry.name);
-    const relative = prefix + entry.name;
-    if (entry.isDirectory() && entry.name !== '__pycache__') {
-      Object.assign(hashes, helperSourceHashes(entryPath, relative + '/'));
-    } else if (entry.isFile() && entry.name.endsWith('.py')) {
-      hashes[relative] = createHash('sha256').update(fs.readFileSync(entryPath)).digest('hex');
-    }
-  }
-  return hashes;
-}
-
-function helperIsCurrent(directory, version) {
-  try {
-    if (!fs.existsSync(path.join(directory, 'uninstallr-helper.exe'))) return false;
-    const metadata = JSON.parse(fs.readFileSync(path.join(directory, 'build-info.json'), 'utf8').replace(/^\uFEFF/, ''));
-    const current = helperSourceHashes();
-    return metadata.version === version && metadata.pyinstaller === '6.22.3' && metadata.files &&
-      Object.keys(metadata.files).length === Object.keys(current).length &&
-      Object.entries(current).every(([name, hash]) => metadata.files[name] === hash);
-  } catch { return false; }
-}
 
 function runPowerShell(scriptName, args = []) {
   const systemRoot = process.env.SystemRoot || process.env.WINDIR;
@@ -102,6 +77,7 @@ async function build() {
   if (process.platform !== 'win32' || process.arch !== 'x64') {
     throw new Error('Build on Windows x64 using a 64-bit Node.js installation. No Windows executable was produced.');
   }
+  prepareSource();
   const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const options = createPackagerOptions(packageJson);
   const { packager } = await import('@electron/packager');
@@ -110,10 +86,8 @@ async function build() {
   if (!helperIsCurrent(helperDirectory, packageJson.version)) {
     runPowerShell('build-helper.ps1');
   }
-  if (!fs.existsSync(helperExecutable)) throw new Error('The Windows helper executable was not produced.');
-  if (!fs.existsSync(path.join(helperDirectory, '_internal'))) {
-    throw new Error('The helper runtime directory is missing. Run npm run build:helper again.');
-  }
+  if (!helperIsCurrent(helperDirectory, packageJson.version)) throw new Error('The Rust helper does not match the current source and package version. Run npm run build:helper again.');
+  verifyVersion(helperExecutable, packageJson.version);
   let updateConfig = packageJson.updates || { owner: '', repo: '', channel: 'auto' };
   if (!updateConfig.owner && !updateConfig.repo) {
     const origin = spawnSync('git', ['config', '--get', 'remote.origin.url'], { cwd: root, shell: false, windowsHide: true, encoding: 'utf8', timeout: 10000 });
@@ -133,6 +107,7 @@ async function build() {
   if (paths.length !== 1) throw new Error('The packager did not return exactly one portable Windows application.');
   const packagedHelper = path.join(paths[0], 'resources', 'helper', 'uninstallr-helper.exe');
   if (!fs.existsSync(packagedHelper)) throw new Error('The packaged helper is missing from resources/helper.');
+  verifyVersion(packagedHelper, packageJson.version);
   const archivePath = path.join(root, 'dist', `Uninstallr-${packageJson.version}-windows-x64.zip`);
   runPowerShell('archive.ps1', ['-SourceDirectory', paths[0], '-DestinationFile', archivePath]);
   console.log(`Portable folder: ${paths[0]}`);

@@ -48,7 +48,7 @@ try {
     }
     Push-Location -LiteralPath $projectRoot
     $enteredProject = $true
-    . (Join-Path $PSScriptRoot 'python-tools.ps1')
+    . (Join-Path $PSScriptRoot 'rust-tools.ps1')
     $node = Assert-UninstallrNode
     $publisher = Join-Path $PSScriptRoot 'publish-github.cjs'
 
@@ -57,6 +57,12 @@ try {
         Invoke-GitHubStage -Stage 'publish'
     }
     else {
+        & $node (Join-Path $PSScriptRoot 'migrate-helper-source.cjs')
+        if ($LASTEXITCODE -ne 0) { throw 'Obsolete helper source migration failed.' }
+        # Synchronize the canonical version before prepare fingerprints source.
+        # Publication retries intentionally do not change any receipt input.
+        & $node (Join-Path $PSScriptRoot 'sync-helper-version.cjs')
+        if ($LASTEXITCODE -ne 0) { throw 'Rust helper version synchronization failed.' }
         if (-not $LocalOnly) {
             Write-Host ('Build and publish target: https://github.com/' + $GitHubOwner + '/' + $GitHubRepository) -ForegroundColor Cyan
             Write-Host 'A missing repository will be created as public for tokenless application updates.'

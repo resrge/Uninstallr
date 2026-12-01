@@ -7,6 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { parseRepository, parseVersion, validateUpdateConfig } = require('../src/main/update-core.cjs');
+const { verifyRelease } = require('./release-verification.cjs');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const STATE_DIRECTORY = 'build/github-publish';
@@ -204,6 +205,7 @@ class Publisher {
     let count = 0;
     for (const name of [...names].sort()) {
       if (/^(?:build|dist|node_modules|\.venv|\.secrets|signing)(?:\/|$)/i.test(name) ||
+          /(?:^|\/)target(?:\/|$)/i.test(name) ||
           /(?:^|\/)\.env(?:\.|$)/i.test(name) && !/(?:^|\/)\.env\.example$/i.test(name) ||
           /\.(?:pfx|p12|pem|key)$/i.test(name)) {
         throw new Error('Generated output or a credential/signing file is tracked by Git. Remove it from the Git index before publishing.');
@@ -319,23 +321,8 @@ class Publisher {
   }
 
   verifyDraft(release, info, marker, files, { complete = false, published = false } = {}) {
-    if (!release || release.tag_name !== info.tag || release.draft !== !published ||
-        release.target_commitish !== info.commit || release.prerelease !== info.prerelease ||
-        typeof release.body !== 'string' || !release.body.includes(marker) || !Array.isArray(release.assets)) {
-      throw new Error('An existing release does not match this exact source commit and build. Inspect the draft or use a new version; it was not overwritten.');
-    }
-    const expected = new Map(files.map(file => [file.name, file]));
-    const seen = new Set();
-    for (const asset of release.assets) {
-      const file = expected.get(asset.name);
-      if (!file || seen.has(asset.name) || asset.state !== 'uploaded' || asset.size !== file.size ||
-          asset.digest !== `sha256:${file.sha256}`) {
-        throw new Error('A draft release asset is incomplete or differs from this build. Inspect/remove that unpublished draft asset manually, or use a new version. No asset was overwritten.');
-      }
-      seen.add(asset.name);
-    }
-    if (complete && seen.size !== files.length) throw new Error('The release does not contain all three verified assets. It remains a draft.');
-    return seen;
+    const tagCommit = this.remoteRefs(info).tag;
+    return verifyRelease(release, info, marker, files, { complete, published, tagCommit });
   }
 
   publish() {

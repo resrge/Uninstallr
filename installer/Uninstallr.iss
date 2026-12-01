@@ -7,10 +7,10 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0-alpha.1"
+  #define AppVersion "0.1.0-alpha.2"
 #endif
 #ifndef AppVersionNumeric
-  #define AppVersionNumeric "0.1.0.1"
+  #define AppVersionNumeric "0.1.0.2"
 #endif
 #ifndef SourceDir
   #define SourceDir AddBackslash(SourcePath) + "..\dist\Uninstallr-win32-x64"
@@ -39,9 +39,6 @@
 #endif
 #if !FileExists(AddBackslash(SourceDir) + "resources\helper\uninstallr-helper.exe")
   #error The bundled Windows helper is missing.
-#endif
-#if !DirExists(AddBackslash(SourceDir) + "resources\helper\_internal")
-  #error The bundled Python runtime directory is missing.
 #endif
 #if !FileExists(SetupIcon)
   #error The Uninstallr setup icon is missing.
@@ -102,7 +99,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Copy the complete portable layout, including Electron license files and the
-; Python helper's adjacent _internal directory. No system DLL registration.
+; native Rust helper. No system DLL registration.
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -294,6 +291,26 @@ begin
   begin
     Log('Uninstallr must finish closing before its own uninstaller can run.');
     SuppressibleMsgBox('Uninstallr is still running. Finish or cancel its current operation, close the application, and then run this uninstaller again.', mbInformation, MB_OK, IDOK);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  LegacyRuntime: String;
+begin
+  { Remove only the former bundled helper runtime, and only after successful
+    installation. Keeping it until ssDone preserves the old helper if Setup
+    fails or rolls back before the Rust replacement is installed. DelTree
+    removes reparse points without traversing their targets. }
+  if CurStep <> ssDone then
+    Exit;
+  LegacyRuntime := ExpandConstant('{app}\resources\helper\_internal');
+  if DirExists(LegacyRuntime) then
+  begin
+    if DelTree(LegacyRuntime, True, True, True) then
+      Log('Removed the obsolete bundled Python helper runtime.')
+    else
+      Log('The Rust upgrade succeeded, but some obsolete Python runtime files could not be removed: ' + LegacyRuntime);
   end;
 end;
 

@@ -1,6 +1,6 @@
 # Build with Inno Setup 7
 
-The installer now requires **Inno Setup 7.0 or newer** and explicitly generates a native x64 Setup executable. The application target remains Windows 11 x64.
+Uninstallr 0.1.0-alpha.2 requires **Inno Setup 7.0 or newer** and generates a native x64 Setup executable containing Electron and the compiled Rust helper. The application target remains native Windows 11 x64. The stable application identity, asset names, and in-app update switches are unchanged.
 
 ## Build
 
@@ -10,13 +10,21 @@ Install Inno Setup 7 from its [official downloads page](https://jrsoftware.org/i
 winget install --id JRSoftware.InnoSetup.7 -e -s winget -i
 ```
 
-Open PowerShell in the Uninstallr folder containing `package.json`, then run:
+The Windows build also needs:
+
+- Node.js 22.12+ x64 and npm.
+- Rust **1.100.1** for **`x86_64-pc-windows-msvc`**, installed through [rustup](https://rust-lang.org/install).
+- Visual Studio Build Tools with **Desktop development with C++**, MSVC x64/x86 tools, and a Windows SDK. See [Rust's MSVC setup guide](https://rust-lang.github.io/rustup/installation/windows-msvc.html).
+- Git for Windows, which is used by the build verification tests.
+
+Python and PyInstaller are no longer build dependencies. The builder validates the pinned Rust host/version and links an MSVC/SDK probe before installing JavaScript dependencies. After installing Rust and the native tools, reopen PowerShell in the Uninstallr folder containing `package.json` and run:
 
 ```powershell
+rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
 .\build-installer.cmd --local-only
 ```
 
-Local-only mode runs the full dependency, test, Python/Electron packaging, and installer build pipeline without GitHub operations. Node.js 22.12+ x64, CPython 3.11–3.14 x64, and Git for Windows are also required; Git is used by the build verification tests. For an existing prepared environment, add `--skip-dependencies` to avoid reinstalling dependencies; the builder still tests and rebuilds.
+Local-only mode runs the dependency checks, Rust and Node tests, native helper build, Electron packaging, and installer compilation without GitHub operations. For an existing prepared environment, add `--skip-dependencies` to skip `npm ci`; tests and helper/package builds still run. Cargo always uses `helper/Cargo.lock` with `--locked`, reuses its cache, and may download any missing locked crates. This option is not an offline-build switch.
 
 Running `build-installer.cmd` without `--local-only`, including double-clicking it, also creates the public `resrge/Uninstallr` repository if needed, pushes the source, and publishes a release after a successful build. Use local-only mode while checking compiler setup or testing an installer. See [GITHUB.md](GITHUB.md) for the automatic publication workflow and retry options.
 
@@ -29,6 +37,16 @@ dist\installer\latest.json
 ```
 
 Use the generated files together when publishing a GitHub Release. If the previous package version has already been published, choose a higher version before rebuilding; [GITHUB.md](GITHUB.md) gives the commands.
+
+## Rust packaging and source migration
+
+The root `package.json` controls the release version. The npm `version` hook and build entry points synchronize the package entry in `helper/Cargo.toml` and the helper's own entry in `helper/Cargo.lock`. Cargo's build script validates this equality and embeds the canonical version. The helper's `--version` output must match before the build can stage or package it.
+
+The Windows release target is `x86_64-pc-windows-msvc`, built with Rust 1.100.1 and `target-feature=+crt-static`. The helper links the MSVC CRT statically and does not need a separately installed Python, Rust, or VC runtime. Its build output is staged under `build/resources/helper` as `uninstallr-helper.exe`, `build-info.json`, and `THIRD-PARTY-NOTICES.txt`. The build record ties the executable hash and release version to its source inputs. The packager checks this record before copying `resources/helper` outside `app.asar`.
+
+If this source is extracted over an older checkout, the build first runs `scripts/migrate-helper-source.cjs`. It preserves only the fixed list of obsolete Python helper sources, tests, and build scripts in `build/legacy-python-backup/migration-*`; local edits stay in the backup. It leaves the Python installation and any old `.venv` alone. This migration and Cargo-version synchronization finish **before** publisher `prepare` records the source fingerprint. A `--publish-only` retry intentionally changes none of those inputs.
+
+Keep `package-lock.json`, `helper/Cargo.lock`, `rust-toolchain.toml`, and `.cargo/config.toml` with the complete source. A missing lockfile or an incompatible compiler stops the build rather than selecting unlocked dependencies or a different helper implementation.
 
 ## Compiler detection
 
@@ -55,19 +73,21 @@ $env:UNINSTALLR_ISCC = "$env:LOCALAPPDATA\Programs\Inno Setup 7 (32-bit)\ISCC.ex
 .\build-installer.cmd --local-only
 ```
 
-## Compatibility changes
+## Installer and upgrade compatibility
 
-The previous 6.3 minimum was incorrect because the script already used a handle type introduced in Inno 7. The revised minimum matches the script's actual requirements.
-
-`SetupArchitecture=x64` controls the architecture of Setup itself. `ArchitecturesInstallIn64BitMode` controls installation behavior, and choosing an x64 compiler does not automatically choose an x64 Setup executable. The revised script specifies both explicitly.
+`SetupArchitecture=x64` controls the architecture of Setup itself. `ArchitecturesInstallIn64BitMode` controls installation behavior, and choosing an x64 compiler does not automatically choose an x64 Setup executable. The script specifies both explicitly. Inno 7 provides the pointer-sized `HANDLE` type used by the update coordination code.
 
 The updater's Windows API declarations use pointer-sized `HANDLE` values, fixed-width `DWORD` and `BOOL` values, and the Unicode process-path API. PID parsing accepts canonical nonzero decimal values within the Windows DWORD range. The stable application ID, per-user installation directory, GitHub asset names, and update switches remain compatible with existing project builds.
 
 The build invocation retains `/D` compiler defines, which work in Inno 7.0. It does not require the long option aliases introduced in 7.1; the version-detection fallback explicitly handles 7.0's lack of a `--version` option.
 
+Both the installed helper and the new Rust helper use `Local\Uninstallr.DesktopRunning`. Manual installation/uninstallation requires the app to be closed; an in-app update captures the original application process and waits up to sixty seconds for it and all helper-marker handles to close. It never force-kills an uninstaller.
+
+Only after installation succeeds, `CurStepChanged(ssDone)` attempts to remove the exact `{app}\resources\helper\_internal` directory, the former bundled Python runtime. Failed, cancelled, or rolled-back installs keep it. The targeted `DelTree` call does not traverse reparse-point targets, and cleanup failure is logged without changing an otherwise successful install result. The Rust package has no `_internal` directory. The installer does not recursively erase the application folder or settings/history. The new executable keeps the same name and JSONL interface, allowing the earlier installed updater to use the same handoff. Test successful and failed upgrades, including a custom install directory and retained local data, before distributing the Rust release.
+
 ## Validation limits
 
-This revision was checked against official Inno 7 documentation and stable source definitions. Actual ISCC compilation, PowerShell execution, installation, upgrade, and relaunch still require a Windows test machine; those operations were not run on the Linux development host. Follow [WINDOWS-VALIDATION.md](WINDOWS-VALIDATION.md).
+Linux Rust tests and MSVC-target source checks do not execute the native Windows helper or an Inno installer. For this Rust revision, run the PowerShell builder and ISCC on Windows, then observe fresh installation, direct helper launch, registry/Appx behavior, upgrade from the previous package, legacy runtime cleanup, update relaunch, and removal. Follow [WINDOWS-VALIDATION.md](WINDOWS-VALIDATION.md); record actual results separately from this build guide.
 
 ## References
 
@@ -77,3 +97,5 @@ This revision was checked against official Inno 7 documentation and stable sourc
 - [DLL calls and Windows API types](https://jrsoftware.org/inno-setup/documentation/topic_scriptdll.htm)
 - [Official Inno 7.1.1 installer source](https://github.com/jrsoftware/issrc/blob/is-7_1_1/setup.iss)
 - [Compiler command-line options](https://jrsoftware.org/inno-setup/documentation/topic_compilercmdline.htm)
+- [Setup event timing, including successful-install `ssDone`](https://jrsoftware.org/inno-setup/documentation/topic_scriptevents.htm)
+- [DelTree and reparse-point handling](https://jrsoftware.org/inno-setup/documentation/topic_isxfunc_deltree.htm)

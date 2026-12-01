@@ -1,10 +1,14 @@
 # Uninstallr
 
-**0.1.0-alpha.1 · Windows desktop source project**
+**0.1.0-alpha.2 · Windows desktop source project · Rust helper**
 
-A dedicated Windows application manager built with **Electron + Node.js + Python**. This source project includes a local inventory, a reviewable uninstall queue, conservative leftover inspection, an Inno Setup installer builder, and GitHub release updates. It is an early development build; the Windows install, update, and uninstall lifecycle still needs the validation described in [WINDOWS-VALIDATION.md](docs/WINDOWS-VALIDATION.md).
+A dedicated Windows application manager built with **Electron + Node.js + Rust**. The native helper has been ported from Python to Rust, including Windows inventory, reviewed uninstall plans, execution, verification, and conservative leftover inspection. The Electron interface, Inno Setup 7 installer, and GitHub release updater keep their existing contracts. This source revision needs the Windows checks described in [WINDOWS-VALIDATION.md](docs/WINDOWS-VALIDATION.md).
 
 ## Start here
+
+For an existing checkout, copy this revision's source into the same project folder and **keep its `.git` directory**. The build moves only the obsolete Python helper sources, tests, and build scripts into `build/legacy-python-backup/migration-*` before recording the source for publication. Those backups preserve local edits and are excluded from Git and packaging. It does not remove a Python installation or your old `.venv`.
+
+This revision is already versioned **0.1.0-alpha.2**, so it can follow the working alpha.1 release. Use a higher version if alpha.2 has already been published. A prior completed build's `--publish-only` receipt belongs to its original source; finish any pending publication before replacing that source.
 
 Extract the source ZIP into a normal development folder, such as `C:\Projects\Uninstallr`. Keep the complete directory together.
 
@@ -12,15 +16,17 @@ Development prerequisites:
 
 - Native Windows 11 x64 is the target for live operations and the installer.
 - Node.js **22.12 or newer**, with npm; use the x64 Windows build for packaging.
-- Python **3.11 or newer** for development; Windows packaging requires **CPython 3.11–3.14 x64**.
+- [Rust via rustup](https://rust-lang.org/install), with the pinned **1.100.1 x86_64-pc-windows-msvc** toolchain. Cargo comes with Rust.
+- Visual Studio's **Desktop development with C++** workload, including MSVC x64/x86 build tools and a Windows SDK. See [Rust's MSVC setup guide](https://rust-lang.github.io/rustup/installation/windows-msvc.html). Python and PyInstaller are no longer required.
 - [Inno Setup **7.0 or newer**](https://jrsoftware.org/isdl.php) to build the installer.
 - [Git for Windows](https://git-scm.com/downloads/win) for the build's Git integration tests and source publication.
 - [GitHub CLI](https://cli.github.com/), signed in as **resrge**, for automatic source and release publication. Local-only builds do not need a GitHub login or GitHub CLI.
 - WinGet is optional; desktop and Store discovery do not require it.
 
-Open a terminal in the project directory:
+After installing Rust and the MSVC tools, reopen the terminal in the project directory. Install the pinned toolchain once, then start the demo:
 
 ```powershell
+rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
 npm.cmd ci
 npm.cmd run doctor
 npm.cmd run demo
@@ -38,16 +44,18 @@ On Linux or macOS, the Electron application uses clearly labelled demo mode. Thi
 
 The Windows commands use `npm.cmd` so PowerShell does not need permission to run `npm.ps1`. No machine-wide execution policy change is needed. On Linux or macOS, use `npm` for the demo commands.
 
-### Python selection
+### Rust development builds
 
-The desktop application uses an explicit `UNINSTALLR_PYTHON` path when supplied, then the project `.venv`, then `py -3` / `python` on Windows. An override is a path to one executable, not a command with flags:
+`npm.cmd start` and `npm.cmd run demo` compile the Rust helper automatically before opening Electron. On Windows the development executable is `helper/target/x86_64-pc-windows-msvc/debug/uninstallr-helper.exe`; on Linux or macOS it is `helper/target/debug/uninstallr-helper`. The app verifies that the helper reports the same version as `package.json`.
+
+For a deliberate development override only, `UNINSTALLR_HELPER` accepts one absolute path to a compiled helper executable:
 
 ```powershell
-$env:UNINSTALLR_PYTHON = 'C:\Path\To\Python\python.exe'
+$env:UNINSTALLR_HELPER = 'C:\Path\To\uninstallr-helper.exe'
 npm.cmd start
 ```
 
-The Python helper uses only the standard library during development. You do not need Flask, FastAPI, a database server, or a Python package installation to run it from source.
+Packaged builds always use their bundled helper and ignore this override. No helper HTTP server, Python runtime, or separately installed Rust runtime is used. For Linux or macOS demo development, install the pinned `1.100.1` toolchain for your host with rustup and use `npm` in place of `npm.cmd`.
 
 ## What is in this build
 
@@ -63,7 +71,7 @@ The Python helper uses only the standard library during development. You do not 
 | Leftovers | Read-only review of eligible registered desktop install directories after confirmed removals in the current session |
 | Reports | Explicit JSON export of inventory, activity, or leftover results through a save dialog |
 | Demo | Sample data and simulated removal without reading or changing installed software |
-| Packaging | Windows scripts to bundle Python and Electron into a portable x64 directory and ZIP |
+| Packaging | Windows scripts to compile a native Rust x64 helper and bundle it with Electron into a portable directory and ZIP |
 | Installer | Per-user Inno Setup EXE, Start Menu entry, optional desktop shortcut, and Windows uninstall entry |
 | Updates | Configured public GitHub release checks, automatic verified downloads, and an explicit **Restart to update** action |
 
@@ -81,7 +89,7 @@ WinGet can recognize an application that was installed by another method. Its en
 
 WinGet export omission cannot establish that an application was physically removed. Successful live WinGet operations therefore report **Removal unverified**, and the queue pauses after that result. Refresh and inspect Windows Installed apps before reviewing another operation.
 
-### Leftovers are read-only in alpha 1
+### Leftovers are read-only
 
 The report examines only a known desktop install location after a confirmed removal in this session. The interface retains the 50 most recent removals for inspection. It refreshes ownership information, skips shared/root/system locations and reparse points, and does not walk through the folder's contents. AppData folders and registry keys are not guessed by product-name matching. No file or registry cleanup operation is implemented.
 
@@ -92,10 +100,10 @@ A candidate directory may still contain personal data. The report is evidence fo
 | Layer | Responsibility |
 | --- | --- |
 | Electron renderer | Local HTML/CSS/JavaScript interface, inventory display, selection, review, and progress |
-| Node.js in Electron main | Validated IPC, Python process lifecycle, confirmation, queue, local state, native save dialogs, and GitHub updates |
-| Python helper | Windows discovery, stable identities, command validation, plan revalidation, execution, and post-operation checks |
+| Node.js in Electron main | Validated IPC, Rust process lifecycle, confirmation, queue, local state, native save dialogs, and GitHub updates |
+| Rust helper | Windows discovery, stable identities, command validation, plan revalidation, execution, and post-operation checks |
 
-Electron already includes Node.js for the running desktop app. Python communicates through private stdin/stdout JSON lines; there is no localhost web server or open listening port. The renderer has context isolation and sandboxing enabled, and Node integration disabled. It receives a small operation-specific bridge rather than unrestricted filesystem or shell access.
+Electron already includes Node.js for the running desktop app. Rust communicates through private stdin/stdout JSON lines; there is no localhost web server or open listening port. The renderer has context isolation and sandboxing enabled, and Node integration disabled. It receives a small operation-specific bridge rather than unrestricted filesystem or shell access. The Rust helper uses Windows APIs for registry access and its lifetime marker, and invokes the existing fixed Windows PowerShell/Appx and WinGet entry points where appropriate.
 
 Plans expire after ten minutes and each app can be attempted only once per plan. A refresh invalidates previous reviews. If a long-running uninstaller passes the expiry time, it can finish, but remaining applications require a new review. Closing the window during a running batch does not interrupt the current installer.
 
@@ -112,19 +120,19 @@ You can also double-click `build-installer.cmd`. The normal run builds the insta
 
 The installer script explicitly generates an x64 Setup executable with Inno Setup 7. Both the x64 and x86 editions of its compiler can produce this installer. See [INNO7.md](docs/INNO7.md) for detection paths and manual compiler selection.
 
-The launcher starts `scripts/build-and-publish.ps1`, which checks the GitHub destination and account, then runs the existing build-only script in a child PowerShell process. The build checks the installed tools, creates or reuses the project `.venv`, installs the pinned Python and npm dependencies, runs the tests, rebuilds the helper, packages Electron, and compiles `installer/Uninstallr.iss`. It then writes the installer checksum and update manifest. The PowerShell execution-policy override applies only to those builder processes.
+The launcher starts `scripts/build-and-publish.ps1`, which checks the GitHub destination and account, preserves obsolete Python sources, and synchronizes the Cargo package version before recording the source state. The build checks the pinned Rust toolchain and compiles a small probe to verify the MSVC linker and Windows SDK. It installs npm dependencies, fetches the locked Rust dependencies, runs the tests, compiles the Rust release helper, packages Electron, and compiles `installer/Uninstallr.iss`. It then writes the installer checksum and update manifest. The PowerShell execution-policy override applies only to those builder processes.
 
 Publication starts only after a successful build. The publisher verifies the three generated files, commits source while respecting `.gitignore`, pushes the current branch and matching version tag, uploads the release files to a draft, verifies the upload, and publishes it. The current alpha is marked as a prerelease. Existing history, unrelated remotes, and published versions are not replaced.
 
 The three release files are:
 
 ```text
-dist/installer/Uninstallr-0.1.0-alpha.1-Setup-x64.exe
-dist/installer/Uninstallr-0.1.0-alpha.1-Setup-x64.exe.sha256
+dist/installer/Uninstallr-0.1.0-alpha.2-Setup-x64.exe
+dist/installer/Uninstallr-0.1.0-alpha.2-Setup-x64.exe.sha256
 dist/installer/latest.json
 ```
 
-For a terminal run without the final pause, use `npm.cmd run build:installer` or `.\build-installer.cmd --no-pause`. These commands also publish by default. After dependencies are installed, `--skip-dependencies` reuses them while still running tests, rebuilding, and publishing. Set `UNINSTALLR_ISCC` to the full path of `ISCC.exe` if Inno Setup is installed in a custom location. `UNINSTALLR_PYTHON` selects the base Python interpreter when the project environment is first created.
+For a terminal run without the final pause, use `npm.cmd run build:installer` or `.\build-installer.cmd --no-pause`. These commands also publish by default. After dependencies are installed, `--skip-dependencies` skips the explicit npm-install and Cargo-fetch stages while still running tests, rebuilding, and publishing. Cargo always uses `--locked`; it may still fetch a missing locked dependency during compilation. Set `UNINSTALLR_ISCC` to the full path of `ISCC.exe` if Inno Setup is installed in a custom location.
 
 To build for local testing without any GitHub operations:
 
@@ -134,26 +142,26 @@ To build for local testing without any GitHub operations:
 
 If a default build completes but a subsequent push or upload fails, retry publication with `.\build-installer.cmd --publish-only`. It requires that completed build's saved receipt and unchanged source and release files. Local-only builds do not create a publication receipt. See [GITHUB.md](docs/GITHUB.md) for retry behavior, account troubleshooting, and version bumps.
 
-The builder also produces `dist/Uninstallr-win32-x64/` and `dist/Uninstallr-0.1.0-alpha.1-windows-x64.zip`. To build only those portable outputs, prepare `.venv` with `requirements-build.txt`, run `npm.cmd ci`, then `npm.cmd run build:win`. Keep the complete portable directory together, including `resources/helper/_internal` and `resources/update-config.json`. Recipients do not need separate Python or Node installations.
+The builder also produces `dist/Uninstallr-win32-x64/` and `dist/Uninstallr-0.1.0-alpha.2-windows-x64.zip`. To build only those portable outputs, install the Rust/MSVC prerequisites, run `npm.cmd ci`, then `npm.cmd run build:win`. Keep the complete portable directory together, including `resources/helper/uninstallr-helper.exe`, its third-party notices, and `resources/update-config.json`. The Windows helper links the Microsoft C runtime statically. Recipients do not need Python, Rust, Cargo, or a separate Node.js installation.
 
-The installer targets native Windows 11 x64, defaults to `%LOCALAPPDATA%\Programs\Uninstallr`, and installs for the signed-in user without requesting administrator privileges. It creates a Start Menu entry and Windows uninstall entry; the desktop shortcut and launch-after-install options are unchecked initially. Upgrades retain the installation directory. Removing the app preserves settings, history, exports, and unrelated files.
+The installer targets native Windows 11 x64, defaults to `%LOCALAPPDATA%\Programs\Uninstallr`, and installs for the signed-in user without requesting administrator privileges. It creates a Start Menu entry and Windows uninstall entry; the desktop shortcut and launch-after-install options are unchecked initially. Upgrades retain the installation directory and remove the obsolete, app-owned `resources/helper/_internal` Python runtime only after successful installation. The old app and helper must finish first; a failed or cancelled installation keeps the old runtime available. Removing the app preserves settings, history, exports, and unrelated files.
 
 The build is unsigned: no signing certificate or Authenticode signing step is supplied. This delivery contains the source and builder; the EXE is built on your Windows machine. Use `--local-only` to test installation and the application before running the automatic publication workflow. The installer does not add a service, startup task, or firewall rule.
 
-### Packaging metadata repair
+### Compatibility with the working release
 
-The earlier build failed because Electron Packager could not infer an author for Windows company metadata. This revision includes `author: "resrge"` in `package.json` and sets `win32metadata.CompanyName` explicitly. A regression test exercises the installed Packager's actual metadata resolver. The Python helper remains unchanged.
+The stable installer AppId, install directory, helper filename, JSONL methods, application IDs, local state, release filenames, and update handoff are retained. The previous Packager author fix and GitHub remote-tag verification fix are included. [GITHUB.md](docs/GITHUB.md) retains the historical draft-recovery instructions for older builds.
 
 ## GitHub source and automatic updates
 
 The normal builder publishes source and releases to **`resrge/Uninstallr`**. Follow [GITHUB.md](docs/GITHUB.md) for the workflow and recovery commands. For the next update, change the package version, then run the builder again:
 
 ```powershell
-npm.cmd version 0.1.0-alpha.2 --no-git-tag-version
+npm.cmd version 0.1.0-alpha.3 --no-git-tag-version
 .\build-installer.cmd
 ```
 
-The package and lockfile versions stay together, and the builder creates the matching commit and release tag. The optional `configure:updates` command only saves the update repository in the project; it does not publish anything. No configuration command is needed for the supplied `resrge/Uninstallr` target.
+The npm version hook synchronizes `helper/Cargo.toml` and the helper's entry in `helper/Cargo.lock` with `package.json` and `package-lock.json`. Dependency versions are preserved. The Rust build rejects a version mismatch, and the builder creates the matching commit and release tag. The optional `configure:updates` command only saves the update repository in the project; it does not publish anything. No configuration command is needed for the supplied `resrge/Uninstallr` target.
 
 In a configured, packaged Windows app, automatic checking is enabled by default. The first check is attempted about **10 seconds after startup**, then every **6 hours while the app is open**; scheduled checks are skipped while an operation or confirmation is active. A newer eligible release downloads automatically. Its expected filename, size, and SHA-256 are checked before the app offers **Restart to update**, and the cached file is checked again before launch. The expected SHA-256 must come from GitHub's asset digest or the release's matching `latest.json`; if both are present they must agree.
 
@@ -170,7 +178,7 @@ npm.cmd test
 npm.cmd run doctor
 ```
 
-Tests cover command/identity boundaries, stale and single-use plans, protected entries, queue behavior, local state failures, helper lifetime coordination, update validation and download failures, packaging metadata, publication guards and recovery, and a real Node-to-Python round trip using demo data. They do not uninstall actual applications, publish to a live GitHub account, or perform a Windows installer lifecycle.
+`npm.cmd test` runs Cargo's Rust tests, builds the actual development helper, and runs the Node suite against it. Tests cover command/identity boundaries, stale and single-use plans, protected entries, queue behavior, local state failures, helper lifetime coordination, update validation and download failures, packaging metadata, source migration, version synchronization, publication guards, and a real Node-to-Rust demo round trip. They do not uninstall actual applications, publish to a live GitHub account, or perform a Windows installer lifecycle.
 
 See `docs/VALIDATION.md` for this build's recorded results and `docs/WINDOWS-VALIDATION.md` for the outstanding Windows checks.
 
@@ -180,14 +188,16 @@ See `docs/VALIDATION.md` for this build's recorded results and `docs/WINDOWS-VAL
 | --- | --- |
 | `src/main` | Electron entry point, preload bridge, helper client, queue, update service, validation, and local state |
 | `src/renderer` | Plain HTML/CSS/JavaScript interface and explicitly labelled browser sample preview |
-| `helper` | Python entry point, providers, plan engine, and demo backend |
-| `tests` | Node and Python behavioral tests |
-| `scripts` | Environment checks, Python bundling, portable and installer builds, GitHub publication, and update repository configuration |
+| `helper/src` | Rust entry point, Windows providers, reviewed-plan engine, lifetime guard, and demo backend |
+| `helper/tests` | Rust engine, protocol/process, and version integration tests |
+| `helper/Cargo.toml`, `helper/Cargo.lock` | Rust package definition and exact dependency resolution |
+| `tests` | Node behavior, publishing, build, migration, and native-helper bridge tests |
+| `scripts` | Rust environment checks/builds, portable and installer builds, GitHub publication, and update repository configuration |
 | `installer` | Inno Setup script and application-exit coordination |
 | `assets` | Application icon source and Windows icon |
 | `docs` | GitHub publishing commands, architecture, protocol, and validation records/checklist |
 
-Open `src/renderer/index.html` directly in a browser to inspect the sample interface without starting Electron. The browser preview cannot scan or uninstall applications. Local Electron/Python development is the route for testing the integrated application.
+Open `src/renderer/index.html` directly in a browser to inspect the sample interface without starting Electron. The browser preview cannot scan or uninstall applications. Local Electron/Rust development is the route for testing the integrated application.
 
 ## Local state
 

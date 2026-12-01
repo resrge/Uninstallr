@@ -1,0 +1,4 @@
+# Bundle the Microsoft C runtime into the Windows helper. The desktop installer
+# ships the resulting executable and does not require a Python or VC runtime.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -52,11 +52,12 @@ echo.
 echo Default: test and build, create public resrge/Uninstallr if needed,
 echo          commit and push source, then publish the installer release.
 echo --no-pause          Return immediately after the build for terminal or CI use.
-echo --skip-dependencies Reuse existing .venv and node_modules; still test and build.
+echo --skip-dependencies Skip npm reinstall; still test and build with locked Cargo dependencies.
 echo --local-only        Build the installer without GitHub checks or publication.
 echo --publish-only      Retry publication of the unchanged successful default build.
 echo.
-echo Requires Windows x64, Node.js 22.12+, CPython 3.11-3.14 x64, and Inno Setup 7.0+.
+echo Requires Windows x64, Node.js 22.12+, Rust 1.100.1 MSVC x64, and Inno Setup 7.0+.
+echo Rust builds also require Microsoft C++ Build Tools and a Windows 10/11 SDK.
 echo Build verification also requires Git for Windows.
 echo Publishing requires GitHub CLI, authenticated to github.com as resrge.
 echo Set UNINSTALLR_ISCC to the full path of ISCC.exe if it is installed elsewhere.

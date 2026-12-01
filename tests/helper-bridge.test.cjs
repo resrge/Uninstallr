@@ -2,15 +2,18 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { HelperClient } = require('../src/main/helper-client.cjs');
 const { UninstallQueue } = require('../src/main/queue.cjs');
 
-test('Node and the real Python helper complete an isolated demo plan, queue, and rescan', { timeout: 30000 }, async () => {
-  const client = new HelperClient({ root: path.resolve(__dirname, '..'), demo: true });
+test('Node and the real Rust helper complete an isolated demo plan, queue, and rescan', { timeout: 30000 }, async () => {
+  const client = new HelperClient({ root: path.resolve(__dirname, '..'), demo: true, helperPath: null });
   try {
     const hello = await client.start();
     assert.equal(hello.demo, true);
+    assert.equal(hello.version, require('../package.json').version);
     const inventory = await client.request('inventory', { includeWinget: false });
     assert.equal(inventory.demo, true);
     const chosen = inventory.apps.filter(app => app.canUninstall && app.source === 'win32').slice(0, 2);
@@ -35,6 +38,34 @@ test('Node and the real Python helper complete an isolated demo plan, queue, and
   } finally {
     client.close();
   }
+});
+
+test('a helper with a stale application version is rejected before inventory or execution', async () => {
+  const client = new HelperClient({ root: path.resolve(__dirname, '..'), demo: true });
+  client.candidates = () => [{ executable: 'test-helper', args: [] }];
+  client.launch = async () => {};
+  client.request = async method => {
+    assert.equal(method, 'hello');
+    return { demo: true, version: '0.0.0' };
+  };
+  await assert.rejects(client.start(), /helper version .* does not match Uninstallr/);
+  assert.equal(client.ready, false);
+});
+
+test('packaged applications use only their bundled helper even when a development override exists', t => {
+  const resourcesPath = fs.mkdtempSync(path.join(os.tmpdir(), 'uninstallr-packaged-helper-'));
+  t.after(() => fs.rmSync(resourcesPath, { recursive: true, force: true }));
+  const executable = path.join(resourcesPath, 'helper', 'uninstallr-helper.exe');
+  fs.mkdirSync(path.dirname(executable));
+  fs.writeFileSync(executable, 'helper path fixture; this file is never executed');
+  const client = new HelperClient({
+    root: path.resolve(__dirname, '..'), resourcesPath,
+    packaged: true, helperPath: process.execPath,
+  });
+  assert.equal(client.helperPath, undefined);
+  assert.deepEqual(client.candidates(), [{ executable, args: [] }]);
+  fs.rmSync(executable);
+  assert.throws(() => client.candidates(), /packaged Windows helper is missing/);
 });
 
 test('protocol corruption rejects pending work instead of treating it as success', async () => {

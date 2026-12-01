@@ -1,0 +1,38 @@
+Rust standard library notice provenance
+=======================================
+
+These files are copied byte-for-byte from share/doc/rust in the official Rust
+1.100.1 distribution installed for this build. COPYRIGHT-library.html is the
+complete upstream standard-library notice document. The licenses directory
+contains all .txt license texts shipped alongside that document; their content
+has not been edited. These notices are not a license for Uninstallr itself.
+
+The repository's rust-toolchain.toml pins this version. Refresh these copies
+from the matching official distribution when changing the toolchain version.
+
+Official release manifest:
+https://static.rust-lang.org/dist/channel-rust-1.100.1.toml
+
+Compiler identification:
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+SHA-256 checksums of the copied upstream files:
+626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799  COPYRIGHT-library.html
+074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff  licenses/Apache-2.0.txt
+f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df  licenses/BSD-2-Clause.txt
+23ee78c8bae49cf08ea2f0c84945c66b987ebe4520881fb51b3dad4fb43d07c2  licenses/CC-BY-SA-4.0.txt
+a3966c9410ef94a1efbfa9ec04e9c1994026a70623fbf0885ce36737bfba3b54  licenses/GCC-exception-3.1.txt
+54b212ba1f97f6948fa5486239ab505dd820b02e50cbfd296b4062c8609a70af  licenses/GPL-2.0-only.txt
+05315fce6c35f79b8a35454828995fa26336f235895ac64557abc028f4ffcea2  licenses/GPL-3.0-or-later.txt
+0ff61769b238634e042ab759dddfd104a8e69d091e3600ae3410e401a6164381  licenses/ISC.txt
+e34c58338bd89d43e709e226610d8f32b3e3c47f4ad9a99a8dc1d4ac7842488e  licenses/LLVM-exception.txt
+b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0  licenses/MIT.txt
+39cb0234065c92b9e6cee3830cbb52b1aa289aa8fe9ba2e66730fec5cf05c630  licenses/NCSA.txt
+8eea8287e5876b539670cadb82e99f9a7afddec6f6730811be1daf25d2e9bcfd  licenses/OFL-1.1.txt
+f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443  licenses/Unicode-3.0.txt

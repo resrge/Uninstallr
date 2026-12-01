@@ -2,9 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { inspectToolchain, checkInputs, verifyVersion } = require('./build-helper.cjs');
+const { HelperClient } = require('../src/main/helper-client.cjs');
 
 const root = path.resolve(__dirname, '..');
+const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 let failed = false;
 
@@ -26,41 +28,34 @@ try {
   }
   check('Electron', binaryPresent, `${electron.version}${binaryPresent ? ' with runtime downloaded' : '; runtime download is missing, reinstall dependencies'}`);
 } catch {
-  check('Electron', false, 'not installed; run npm install (or npm ci when a lockfile exists)');
+  check('Electron', false, 'not installed; run npm ci');
 }
 
-const candidates = [];
-if (process.env.UNINSTALLR_PYTHON) {
-  if (path.isAbsolute(process.env.UNINSTALLR_PYTHON) && fs.existsSync(process.env.UNINSTALLR_PYTHON)) {
-    candidates.push({command: process.env.UNINSTALLR_PYTHON, prefix: []});
-  } else {
-    console.log('CHECK  Python override: UNINSTALLR_PYTHON must be the absolute path to an existing interpreter');
-    failed = true;
-  }
-} else {
-  const venv = path.join(root, '.venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
-  if (fs.existsSync(venv)) candidates.push({command: venv, prefix: []});
-  else if (process.platform === 'win32') candidates.push({command: 'py.exe', prefix: ['-3']}, {command: 'python.exe', prefix: []});
-  else candidates.push({command: 'python3', prefix: []});
+try {
+  const toolchain = inspectToolchain();
+  check('Rust', true, `${toolchain.version} (${toolchain.host}); ${toolchain.cargoVersion}`);
+  if (process.platform === 'win32') console.log('INFO  The Windows builder also compiles a small MSVC/SDK probe before downloading dependencies.');
+} catch (error) {
+  check('Rust', false, error.message);
 }
 
-let python = null;
-for (const candidate of candidates) {
-  const probe = spawnSync(candidate.command, [...candidate.prefix, '-I', '-B', '-c', 'import json,platform,struct,sys; print(json.dumps({"version":list(sys.version_info[:3]),"executable":sys.executable,"bits":struct.calcsize("P")*8,"implementation":platform.python_implementation()}))'], {
-    encoding: 'utf8', windowsHide: true, shell: false, timeout: 10000, maxBuffer: 65536,
-  });
-  if (probe.error || probe.status !== 0) continue;
-  try {
-    const info = JSON.parse(probe.stdout);
-    if (info.version[0] === 3 && info.version[1] >= 11) {
-      python = info;
-      break;
-    }
-  } catch { /* Try the next interpreter. */ }
+try {
+  checkInputs();
+  check('Rust source and lockfile', true, 'helper/Cargo.toml, Cargo.lock, source, and pinned toolchain/config are present');
+} catch (error) {
+  check('Rust source and lockfile', false, error.message);
 }
-check('Python', Boolean(python), python ? `${python.version.join('.')} ${python.bits}-bit (${python.executable})` : 'Python 3.11+ was not found; set UNINSTALLR_PYTHON to the interpreter path');
-check('Helper source', fs.existsSync(path.join(root, 'helper', 'main.py')), 'helper/main.py');
+
+try {
+  const client = new HelperClient({ root, demo: true });
+  const [{ executable }] = client.candidates();
+  verifyVersion(executable, packageJson.version);
+  check('Development helper', true, `${packageJson.version}: ${executable}`);
+} catch (error) {
+  check('Development helper', false, error.message);
+}
+
 const packaged = fs.existsSync(path.join(root, 'build', 'resources', 'helper', 'uninstallr-helper.exe'));
-console.log(`INFO  Packaged helper: ${packaged ? 'present' : 'not built; not required for development'}`);
+console.log(`INFO  Packaged Windows helper: ${packaged ? 'present' : 'not built; not required for development'}`);
 console.log('INFO  No installed-application scan, registry write, uninstall, or cleanup was performed.');
 process.exitCode = failed ? 1 : 0;

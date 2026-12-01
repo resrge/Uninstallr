@@ -81,8 +81,12 @@ function fixture(t) {
         assert.ok(args.includes('--draft'));
         assert.ok(args.includes('--verify-tag'));
         state.writes.push('release create draft');
-        state.releases.push({ id: 1, tag_name: tag, draft: true, prerelease: args.includes('--prerelease'),
-          target_commitish: value('--target'), body: fs.readFileSync(value('--notes-file'), 'utf8'), assets: [] });
+        // GitHub can return a branch hint after an existing tag is selected.
+        // The tag's Git object, not this hint, identifies the release commit.
+        const release = { id: 1, tag_name: tag, draft: true, prerelease: args.includes('--prerelease'),
+          target_commitish: 'main', body: fs.readFileSync(value('--notes-file'), 'utf8'), assets: [] };
+        state.releases.push(release);
+        state.onDraftCreated?.(release, value('--target'));
         return success('https://github.com/resrge/Uninstallr/releases/tag/' + tag);
       }
       const release = state.releases.find(item => item.tag_name === tag);
@@ -128,7 +132,7 @@ function fixture(t) {
   return { root, remote, directory, git, state, publisher, artifacts, ready };
 }
 
-test('fresh project builds a verified receipt, pushes real Git source/tag, then publishes all assets', t => {
+test('fresh project publishes all assets with a branch-valued GitHub target hint and verified Git tag', t => {
   const f = fixture(t);
   f.publisher.prepare();
   assert.deepEqual(f.state.writes, []);
@@ -148,6 +152,80 @@ test('fresh project builds a verified receipt, pushes real Git source/tag, then 
   assert.doesNotMatch(published, /dist\/|build\//);
   assert.deepEqual(f.state.writes, ['repo create', 'git push', 'release create draft',
     'release upload', 'release upload', 'release upload', 'release publish']);
+  assert.equal(f.state.releases[0].draft, false);
+  assert.equal(f.state.releases[0].target_commitish, 'main');
+});
+
+test('remote tag mismatch stops uploads even when the target hint echoes the expected commit SHA', t => {
+  const f = fixture(t);
+  f.ready();
+  f.state.onDraftCreated = (release, expectedCommit) => {
+    release.target_commitish = expectedCommit;
+    const tree = f.git(['--git-dir', f.remote, 'rev-parse', `${expectedCommit}^{tree}`]);
+    const wrongCommit = f.git(['-c', 'user.name=Fixture Author', '-c', 'user.email=fixture@example.test',
+      '--git-dir', f.remote, 'commit-tree', tree, '-p', expectedCommit, '-m', 'Different tag target']);
+    f.git(['--git-dir', f.remote, 'update-ref', `refs/tags/v${VERSION}`, wrongCommit]);
+  };
+  assert.throws(() => f.publisher.publish(), /Remote tag commit mismatch/);
+  assert.deepEqual(f.state.uploads, []);
+  assert.equal(f.state.releases[0].draft, true);
+  assert.ok(!f.state.writes.includes('release publish'));
+});
+
+test('missing authoritative remote tag stops release publication', t => {
+  const f = fixture(t);
+  f.ready();
+  f.state.onDraftCreated = () => f.git(['--git-dir', f.remote, 'update-ref', '-d', `refs/tags/v${VERSION}`]);
+  assert.throws(() => f.publisher.publish(), /remote tag .* is missing/);
+  assert.deepEqual(f.state.uploads, []);
+  assert.equal(f.state.releases[0].draft, true);
+});
+
+test('release metadata diagnostics identify the mismatched channel', t => {
+  const f = fixture(t);
+  f.ready();
+  f.state.onDraftCreated = release => { release.prerelease = false; };
+  assert.throws(() => f.publisher.publish(), /Release channel mismatch.*expected prerelease=true, received false/);
+  assert.deepEqual(f.state.uploads, []);
+});
+
+test('release metadata diagnostics identify a missing build marker', t => {
+  const f = fixture(t);
+  f.ready();
+  f.state.onDraftCreated = release => { release.body = 'An unrelated draft'; };
+  assert.throws(() => f.publisher.publish(), /Release build marker mismatch/);
+  assert.deepEqual(f.state.uploads, []);
+});
+
+test('release lookup failure is reported separately from a conflicting build', t => {
+  const f = fixture(t);
+  f.ready();
+  f.state.onDraftCreated = () => { f.state.releases.length = 0; };
+  assert.throws(() => f.publisher.publish(), /GitHub did not return release.*no version change is required/);
+  assert.deepEqual(f.state.uploads, []);
+});
+
+test('replacing only the verifier can resume the prior failure without changing source, receipt, or commit', t => {
+  const f = fixture(t);
+  f.ready();
+  const receiptBefore = fs.readFileSync(f.publisher.receiptPath);
+  const correctedVerifier = f.publisher.verifyDraft;
+  // Reproduce the earlier invalid equality check while leaving the production
+  // build receipt, Git flow, artifact validation, and publication flow intact.
+  f.publisher.verifyDraft = function (release, info, ...args) {
+    if (release.target_commitish !== info.commit) throw new Error('Legacy target_commitish equality rejected this draft');
+    return correctedVerifier.call(this, release, info, ...args);
+  };
+  assert.throws(() => f.publisher.publish(), /Legacy target_commitish equality/);
+  assert.deepEqual(f.state.uploads, []);
+  const originalCommit = f.git(['rev-parse', 'HEAD']);
+  const originalFingerprint = f.publisher.sourceFingerprint();
+  f.publisher.verifyDraft = correctedVerifier;
+  assert.equal(f.publisher.publish().commit, originalCommit);
+  assert.deepEqual(f.publisher.sourceFingerprint(), originalFingerprint);
+  assert.deepEqual(fs.readFileSync(f.publisher.receiptPath), receiptBefore);
+  assert.equal(f.git(['status', '--porcelain']), '');
+  assert.equal(f.state.releases.length, 1);
   assert.equal(f.state.releases[0].draft, false);
 });
 
@@ -228,6 +306,23 @@ test('source edits during a build prevent its successful receipt', t => {
   assert.equal(fs.existsSync(f.publisher.receiptPath), false);
 });
 
+test('force-tracked Cargo output is refused while ignored helper target files leave the source fingerprint unchanged', t => {
+  const f = fixture(t);
+  fs.appendFileSync(path.join(f.root, '.gitignore'), 'target/\n');
+  f.publisher.prepare();
+  const before = f.publisher.sourceFingerprint();
+  const generated = path.join(f.root, 'helper', 'target', 'debug', 'uninstallr-helper.exe');
+  fs.mkdirSync(path.dirname(generated), { recursive: true });
+  fs.writeFileSync(generated, 'generated Cargo output fixture');
+  assert.deepEqual(f.publisher.sourceFingerprint(), before);
+  f.git(['add', '--force', 'helper/target/debug/uninstallr-helper.exe']);
+  assert.throws(() => f.publisher.recordBuild(), /Generated output .* tracked by Git/);
+  assert.throws(() => f.publisher.prepare(), /Generated output .* tracked by Git/);
+  assert.equal(fs.existsSync(f.publisher.receiptPath), false);
+  assert.equal(fs.readFileSync(generated, 'utf8'), 'generated Cargo output fixture');
+  assert.deepEqual(f.state.writes, []);
+});
+
 test('source edits after a successful build prevent publish-only before GitHub calls', t => {
   const f = fixture(t);
   f.ready();
@@ -293,7 +388,7 @@ test('conflicting draft asset cannot be overwritten or published on retry', t =>
   assert.throws(() => f.publisher.publish(), /upload connection failure/);
   f.state.releases[0].assets[0].digest = `sha256:${'0'.repeat(64)}`;
   const writes = f.state.writes.length;
-  assert.throws(() => f.publisher.publish(), /draft release asset is incomplete or differs/);
+  assert.throws(() => f.publisher.publish(), /Release asset SHA-256 mismatch/);
   assert.equal(f.state.writes.length, writes);
   assert.equal(f.state.releases[0].draft, true);
 });
@@ -326,7 +421,7 @@ test('publish retry refuses an already published release whose assets differ', t
   f.publisher.publish();
   f.state.releases[0].assets[0].digest = `sha256:${'0'.repeat(64)}`;
   const writes = f.state.writes.length;
-  assert.throws(() => f.publisher.publish(), /asset is incomplete or differs/);
+  assert.throws(() => f.publisher.publish(), /Release asset SHA-256 mismatch/);
   assert.equal(f.state.writes.length, writes);
 });
 

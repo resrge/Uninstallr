@@ -8,12 +8,14 @@ const path = require('node:path');
 const MAX_LINE = 16 * 1024 * 1024;
 
 class HelperClient {
-  constructor({ root, resourcesPath, packaged = false, demo = false, pythonPath = process.env.UNINSTALLR_PYTHON }) {
+  constructor({ root, resourcesPath, packaged = false, demo = false, helperPath = process.env.UNINSTALLR_HELPER }) {
     this.root = root;
     this.resourcesPath = resourcesPath;
     this.packaged = packaged;
     this.demo = demo;
-    this.pythonPath = pythonPath;
+    // A developer may select a compiled helper; installed applications always
+    // use the executable delivered alongside their own application resources.
+    this.helperPath = packaged ? undefined : helperPath;
     this.child = null;
     this.pending = new Map();
     this.buffer = '';
@@ -30,18 +32,19 @@ class HelperClient {
       if (!fs.existsSync(executable)) throw new Error('The packaged Windows helper is missing. Rebuild the complete app folder.');
       return [{ executable, args: extra }];
     }
-    const entry = path.join(this.root, 'helper', 'main.py');
-    if (this.pythonPath) {
-      if (!path.isAbsolute(this.pythonPath) || !fs.existsSync(this.pythonPath)) {
-        throw new Error('UNINSTALLR_PYTHON must be an absolute path to an installed Python executable.');
+    if (this.helperPath) {
+      if (!path.isAbsolute(this.helperPath) || !fs.existsSync(this.helperPath) || !fs.statSync(this.helperPath).isFile()) {
+        throw new Error('UNINSTALLR_HELPER must be an absolute path to a compiled Rust helper executable.');
       }
-      return [{ executable: this.pythonPath, args: ['-u', entry, ...extra] }];
+      return [{ executable: this.helperPath, args: extra }];
     }
-    const virtualenv = path.join(this.root, '.venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
-    if (fs.existsSync(virtualenv)) return [{ executable: virtualenv, args: ['-u', entry, ...extra] }];
-    return process.platform === 'win32'
-      ? [{ executable: 'py', args: ['-3', '-u', entry, ...extra] }, { executable: 'python', args: ['-u', entry, ...extra] }]
-      : [{ executable: 'python3', args: ['-u', entry, ...extra] }];
+    const executable = process.platform === 'win32'
+      ? path.join(this.root, 'helper', 'target', 'x86_64-pc-windows-msvc', 'debug', 'uninstallr-helper.exe')
+      : path.join(this.root, 'helper', 'target', 'debug', 'uninstallr-helper');
+    if (!fs.existsSync(executable)) {
+      throw new Error('The development Rust helper is missing. Run npm run build:helper:dev, or use npm start / npm run demo to build it automatically.');
+    }
+    return [{ executable, args: extra }];
   }
 
   start() {
@@ -59,6 +62,10 @@ class HelperClient {
         if (!info || info.demo !== this.demo || typeof info.version !== 'string') {
           throw new Error('The helper returned an incompatible handshake.');
         }
+        const expectedVersion = JSON.parse(fs.readFileSync(path.join(this.root, 'package.json'), 'utf8')).version;
+        if (info.version !== expectedVersion) {
+          throw new Error(`The Rust helper version (${info.version}) does not match Uninstallr (${expectedVersion}). ${this.packaged ? 'Reinstall the complete matching application build.' : 'Run npm run build:helper:dev to rebuild it.'}`);
+        }
         this.ready = true;
         return info;
       } catch (error) {
@@ -69,7 +76,7 @@ class HelperClient {
       }
     }
     const message = lastError?.code === 'ENOENT'
-      ? 'Python was not found. Install Python 3.11 or newer, or set UNINSTALLR_PYTHON to its full executable path.'
+      ? 'The Rust helper executable could not be started. Rebuild the helper for this operating system and architecture.'
       : (lastError?.message || 'The Windows helper could not start.');
     this.fatal = new Error(message);
     throw this.fatal;
@@ -83,7 +90,7 @@ class HelperClient {
       const child = spawn(executable, args, {
         cwd: this.packaged ? path.dirname(executable) : this.root, shell: false, windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONNOUSERSITE: '1' }
+        env: process.env
       });
       this.child = child;
       child.once('spawn', resolve);

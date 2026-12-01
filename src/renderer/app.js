@@ -58,7 +58,7 @@
     const banner=$('mode-banner');
     if(sample || info.demo){banner.classList.remove('hidden');banner.querySelector('p').textContent=sample?'Sample preview — example applications only. No machine scan or system changes occur in this browser.':'Demo mode — all applications and uninstall results are simulated. Your installed software will not be changed.';banner.querySelector('.notice-tag').textContent=sample?'SAMPLE DATA':'DEMO MODE';}
     else banner.classList.add('hidden');
-    if(!info.helperReady)error(info.helperError||'The local helper is unavailable. Check Python and restart Uninstallr.');
+    if(!info.helperReady)error(info.helperError||'The local helper is unavailable. Reinstall or rebuild Uninstallr, then restart it.');
     if(info.storageWarning)error(info.storageWarning);
     $('winget-toggle').checked=Boolean(info.settings?.includeWinget);
   }

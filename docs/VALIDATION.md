@@ -1,111 +1,94 @@
-# Alpha 1 validation record
+# Alpha 2 Rust migration: validation record
 
-**Updated November 30, 2026. Target: native Windows 11 x64. Development host: Linux x64.**
+**November 30, 2026. Target: native Windows 11 x64. Development host: Linux x64.**
 
-This records checks actually performed while preparing the source project, including the Inno Setup builder, GitHub updater, packaging metadata repair, and automatic publishing workflow. It does not certify Windows discovery, real removals, or a compiled Windows installer.
+The user reported the preceding Python-based build and publication workflow working before this migration. This record covers the new Rust source revision, **0.1.0-alpha.2**. It distinguishes tests executed here from Windows operations that need to be run with the new installer.
 
-## Automated tests
+## Completed automated verification
 
-`npm test` passed:
+The final `npm test` run passed with **54 Rust tests and 110 Node tests**, with no failures or skipped tests. It compiled the actual native development helper before the Node bridge tests.
 
-- **89 Node tests/subtests**, covering validated renderer arguments, trusted sender/frame checks, sequential execution, cancellation/failure/ambiguous-result stops, reboot stops, stop-after-current behavior, mismatched result identities, state-file failure handling, preference migration/preservation, and the actual Node client talking to the Python helper in demo mode. This includes **10 update-core tests**, **37 updater service tests/subtests**, **3 packaging metadata tests**, and **23 GitHub publishing tests**.
-- **45 Python tests**, covering expiring and single-use plans, stale installations, unknown/protected IDs, mixed-source rejection, confirmation of removal, JSONL behavior, MSI identity handling, command preservation, remote/ambiguous/script-host rejection, Appx identity rules, WinGet source validation, bounded leftover paths, helper lifetime markers, exact self-uninstall protection, and canonical source/frozen version handling.
+| Check | Observed result |
+| --- | --- |
+| Rust unit tests | 18 passed, covering Windows-provider parsers/guards and portable lifetime behavior |
+| Rust reviewed-plan engine tests | 19 passed |
+| Rust JSONL/process tests | 11 passed against the compiled executable |
+| Rust version tests | 6 passed |
+| Node tests/subtests | 110 passed, including the real Node/Rust bridge, queue, updater, packaging, migration, version synchronization, and GitHub publishing |
+| Windows-target typecheck | `cargo check --manifest-path helper/Cargo.toml --locked --target x86_64-pc-windows-msvc --tests` passed without warnings |
+| Environment diagnostics | `npm run doctor` passed for the Linux demo environment and reported the Rust helper version as `0.1.0-alpha.2` |
 
-No test invoked an actual installed application's uninstaller.
+The development toolchain was Rust **1.100.1**, Cargo **1.100.1**, Node **24.22.3**, and Electron **45.5.0**. Exact npm and Cargo lockfiles are included. Rust sources were formatted with the matching official rustfmt component.
 
-The updater service tests use synthetic release responses and synthetic `MZ` bytes. They verify download/hash/size/manifest validation, permitted GitHub CDN redirects, rejected external redirects, cache reuse and repair, tampering before launch, no launch without an explicit install request, concurrent request protection, bounded metadata, body timeouts and cleanup, cancellation between requests, and manual checks while automatic checks are off. Installer launches are test callbacks; no executable is run by these tests.
+No automated test uninstalled an installed application, changed a Windows registry, or wrote to a live GitHub repository. GitHub publication tests use real temporary local Git repositories and simulated GitHub responses/assets. Updater tests use controlled release metadata and synthetic executable bytes; they do not run an installer.
 
-## Dependency and startup checks
+## Rust behavior covered
 
-- Pinned npm dependencies installed successfully; `package-lock.json` is included.
-- `npm audit` reported **0 known vulnerabilities** at the time checked. This is a point-in-time dependency report, not a claim that the application has no vulnerabilities.
-- Environment diagnostics found Node 24.22.3, Electron 45.5.0, and Python 3.12.14.
-- Main-process and renderer JavaScript syntax checks passed.
-- The installed Packager exposes the expected `packager` API. Its resource-copy behavior was checked against the intended `resources/helper` layout.
-- The Windows build script refused to build on Linux, as intended.
-- The update repository configuration command was exercised against a temporary project: valid input was written and malformed input was refused without rewriting the file. The delivered project is now configured for the user's requested `resrge/Uninstallr` repository and the `auto` channel.
-- `package.json` and the dependency lock agree on the project version. Version tests confirmed that source helpers pick up a changed package version and generated frozen metadata is replaced after a version bump.
-- The `.cmd`, PowerShell, and Inno files were reviewed statically. This is not a PowerShell parse/execute test or an Inno compile test.
+The port preserves the five existing JSONL methods and stable application identities. Tests cover:
 
-## Inno Setup 7 compatibility revision
+- Invalid IDs/fields, duplicate selections, unknown methods, malformed UTF-8/JSON, bounded input, oversized request exit behavior, and clean protocol stdout.
+- Protected entries and self-uninstall prevention, mixed WinGet/native selection rejection, and duplicate or ambiguous MSI identities.
+- Ten-minute review expiry, exact expiry boundaries, refresh invalidation, one-shot execution, failed attempts remaining consumed, and a running operation being allowed to finish after its review expires.
+- Revalidation of installation and command fingerprints before execution, including changed executable contents and fingerprint-read failures.
+- Confirmation of removal versus completed-but-unverified results, cancellation, failure, reboot-required reporting, and preservation of the sequential queue contract.
+- Exact MSI GUIDs, conservative local EXE path handling, preserved vendor argument tails, script-host and ambiguous/remote path rejection, Unicode handling, Store package identities, WinGet JSON source validation, and protected/shared leftover paths.
+- Canonical version validation at build time and runtime, including root/Cargo mismatch rejection and `--version` output.
 
-The installer and builder were revised against the official Inno 7 documentation and the stable 7.0.0/7.1.1 compiler/setup source definitions:
+Windows APIs, Windows-only test code, and native process/registry types were checked for the x64 MSVC target. This is a compile/type check, **not** a Windows link or runtime test. The actual registry views, Windows process creation, mutex objects, Appx commands, WinGet invocation, and file metadata behavior still need execution on Windows.
 
-- The minimum compiler requirement now matches the Inno 7 handle and unsigned-number APIs used by the script.
-- `SetupArchitecture=x64` explicitly selects a native x64 Setup executable. This is separate from the existing x64 installation mode and target-OS restrictions.
-- Windows API declarations use pointer-sized `HANDLE` values with fixed-width `DWORD` and `BOOL` parameters. PID parsing validates the full DWORD range without signed truncation.
-- Compiler discovery includes both official Inno 7 edition names, including the per-user ` (32-bit)` suffix, all PATH matches, native Program Files discovery from a 32-bit host, and both registry views.
-- Missing/zero file-version metadata has a bounded compiler-response fallback. Its accepted exact-version and legacy-banner responses were checked against the official 7.0.0 and 7.1.1 ISCC source. The Windows subprocess implementation was reviewed statically, not executed on this host.
-- The command-line defines retain the `/D` spelling supported by both Inno 7.0 and 7.1.
-- A focused comparison against the prior source archive confirmed that the application identity, update asset names, per-user installation policy, and main-process update handoff remain compatible. Application and Python source were not changed for this installer revision.
-- The existing regression suite passed again: **63 Node tests/subtests and 45 Python tests**.
+## Comparison with the Python helper
 
-These are source, contract, and regression checks. No Windows PowerShell process, ISCC compiler, generated Windows Setup executable, or real update installation was run here. See [INNO7.md](INNO7.md) for the revised build instructions and [WINDOWS-VALIDATION.md](WINDOWS-VALIDATION.md) for the checks to perform on Windows.
+A separate QA harness ran the preserved alpha.1 Python helper and the new Rust helper in explicit demo mode. **Eleven sequential request/response pairs matched** after excluding only the expected release version difference, independently generated plan IDs, and timestamps.
 
-## Reported Windows build failure and packaging repair
+The comparison included complete inventory fields and ordering, source statuses, protected/mixed/unknown selection errors, leftovers before removal, reviewed command previews and warnings, execution results, consumed-plan rejection, leftovers after removal, and refreshed inventory. Each execute request used the token returned by its own helper. Both processes exited successfully with empty stderr.
 
-The user's Windows build screenshot showed that PyInstaller completed the helper successfully. Electron packaging then stopped with a missing `author` error before reaching Inno compilation. The accompanying unconfigured-GitHub message was a warning, not the failing check.
+The Python baseline and this comparison harness stay outside the distributed project. Python is not required by the new build, runtime, or test suite.
 
-The installed Electron Packager 20.2.0 metadata resolver reproduced the reported failure on this host. The build supplied the other required metadata but omitted `win32metadata.CompanyName`, causing Packager to look for `package.json` author information. The corrected package has `author: "resrge"`; the production build options also supply CompanyName explicitly, with `Uninstallr` as a fallback for older or blank author configurations.
+## Integrated Electron and Rust demo
 
-Three focused regression tests invoke the installed Packager's actual resolver using the production options. They cover the current manifest, missing/blank author fallback, and npm string/object author names with contact details removed. These tests passed without downloading or building Windows executables. No dependency upgrade or Python rewrite was needed.
+The actual Electron renderer, preload, main process, and compiled Rust helper were exercised together in headless Linux. The test confirmed:
 
-## Automatic GitHub publishing revision
+- App version `0.1.0-alpha.2`, demo mode, a ready Rust helper, and inventory display.
+- Renderer configuration with context isolation and sandbox enabled, Node integration disabled, and no renderer `require` function.
+- Rejection of injected command fields and alternate update URLs through the actual IPC boundary.
+- Cancellation of the final confirmation without starting a queue or adding activity.
+- Confirmation and completion of a two-item demo queue, ordered queue events, and two separate demo history records.
+- Disabled update checks in source/demo mode, update preference persistence, and refusal to install an update or alter update preferences while a queue was active.
+- Settings/About rendering with the new Rust helper description.
 
-`build-installer.cmd` now supplies the requested `resrge/Uninstallr` destination to a PowerShell coordinator. It performs GitHub preflight, runs the existing build-only script as a child process, records the successful build, and then invokes publication. Static review checked native argument passing, child exit-code propagation, and the separate `--local-only` and `--publish-only` paths.
+The temporary harness supplied native-dialog responses, bypassed the Unix singleton socket that this host disallows, and briefly gated the first execute request before forwarding it to the real helper. Electron ran with the host-required `--no-sandbox` switch; the checks establish the app's renderer settings and IPC behavior, not OS sandbox enforcement on this host. None of these harness substitutions was added to the delivered product.
 
-The publisher binds its saved build receipt to the source and the installer, checksum, and update manifest. It uses the active GitHub CLI account, creates the public repository only after the build succeeds, preserves Git history, pushes the current branch and matching tag without force, and publishes only after verifying the assets in a draft release. `--publish-only` requires an unchanged completed default build; it cannot publish arbitrary stale outputs from a failed build.
+## Build, migration, and publication checks
 
-All **23 publication tests passed** using real temporary Git repositories, commits, tags, and atomic pushes to local bare repositories. GitHub responses and release operations were simulated. Coverage includes the successful workflow, account and destination mismatches, private repositories, missing or changed build receipts, source/artifact changes, malformed installer metadata, interrupted uploads, conflicting draft assets, published-version preservation, a lost final publication response, existing tag conflicts, parent repository protection, and non-fast-forward push rejection. Exact matching published builds can be verified on retry without modifying the release.
+The Rust build uses `Cargo.lock` with `--locked`, checks the pinned compiler, selects `x86_64-pc-windows-msvc` for Windows, and forces static CRT flags only in build subprocesses. Windows preflight is implemented to compile a tiny executable and report a missing linker or SDK before the application build; that probe itself was not run on this Linux host.
 
-The full regression suite then passed: **89 Node tests/subtests and 45 Python tests**, with no failures. No GitHub repository, tag, or release was created remotely during development. A real Windows build and authenticated GitHub publication remain to be run on the user's machine.
+The compiled helper's reported version must match `package.json`. The npm version hook synchronizes only the helper package entries in Cargo metadata and preserves dependency pins. Tests cover LF/CRLF files, idempotence, check-only mode, invalid versions, absent lockfiles, and ambiguous package entries without partial validation writes.
 
-## Integrated desktop demo
+The source-overlay migration moves only 15 named obsolete Python source/build/test files into a unique ignored backup directory. Tests confirmed byte-for-byte preservation of edits, untouched Git metadata/Rust/unrelated files, idempotence, preservation of prior backups, and refusal of redirected or unexpected source/backup paths. Migration and version synchronization occur before publisher preparation; `--publish-only` leaves source and build receipts unchanged.
 
-The real Electron renderer/preload/main process and the real Python helper were exercised together in headless Linux using sample data. The checks covered:
+The publisher rejects tracked Cargo target output, and a regression test verified this using a real Git index. The earlier Packager author metadata repair and actual-remote-tag release verification remain in place and pass their regression tests.
 
-- Demo handshake and inventory.
-- Renderer sandbox and context isolation enabled, with Node integration disabled.
-- No `require` function exposed to the renderer.
-- Rejection of a renderer-provided command field.
-- Cancelling the final confirmation starts no uninstall queue.
-- Approving the demo confirmation starts the expected two-item queue.
-- Ordered queue events, simulated removals, and local activity records.
-- Disabled update state and manual-check behavior in demo mode.
-- Update preference changes through the real preload/main IPC, including settings persistence and rejection of a renderer-provided update URL.
-- Update installation and preference changes are refused while the demo batch is active.
+The helper release-resource validator binds the executable, source, toolchain/config, lockfile, notices, and license assets together. Packager's application allowlist excludes development source, Cargo targets, build scripts, and migration backups. Installed applications ignore the development helper override. Third-party notices cover the locked crates and the pinned standard-library distribution.
 
-Two environment-dependent pieces were replaced **only inside the temporary integration harness**: the single-instance lock, because the host disallows the Unix socket it needs, and native dialog responses, so both cancel and confirm branches could be checked. The first demo execution request was also held briefly and then passed to the real helper, allowing the active-batch update guards to be observed deterministically. The delivered application's lock, confirmation, and helper timing were not altered for these checks. Native Windows dialogs and process singleton behavior remain unverified on Windows.
+## Installer compatibility and remaining Windows execution
 
-## Interface checks
+The Inno Setup 7 script retains the stable AppId, per-user installation policy, x64 architecture, source/update configuration layout, helper filename, original-process wait, and lifetime mutex. It no longer requires a Python `_internal` directory. After a successful installation reaches `ssDone`, it attempts to remove only the old app-owned `resources/helper/_internal` directory. A failed or cancelled install does not run this cleanup; failure to remove obsolete files is logged without failing the completed Rust installation. Inno's `DelTree` does not recursively follow reparse-point targets.
 
-The interface was rendered with Electron's headless/offscreen path. Screens were inspected at **1450 × 1000** and **1100 × 740**, including the application list and uninstall review dialog. Text size and contrast were improved after visual inspection, and an unnecessary tab scrollbar was corrected.
+The following were **not executed here for the Rust revision**:
 
-Interaction checks passed for:
+- Windows PowerShell build/setup scripts or the `.cmd` launcher.
+- Native Windows compilation/linking of the release helper, static-CRT runtime verification, or a Windows portable package.
+- Real registry/Appx/WinGet inventory or any real software removal.
+- Windows UAC/permission behavior, shared lifetime mutex behavior, or Windows vendor process execution.
+- Inno compilation, fresh installation, alpha.1-to-alpha.2 upgrade, rollback, legacy-runtime cleanup, relaunch, or uninstall.
+- Live GitHub source/release publication or an installed application's end-to-end update from GitHub.
+- Authenticode signing; the pipeline remains unsigned.
 
-- Explicit sample-data banner and protected-entry state.
-- Search and no-results display.
-- Selection and helper-style command review.
-- Simulated uninstall queue and activity result.
-- Session-only leftover inspection.
-- Optional WinGet inventory and mixed-source selection refusal.
-- Compact layout without horizontal page overflow.
-- An unsaved result remains visible in Activity when a simulated history-write failure is followed by an empty saved-history response; the error banner and unsaved badge remain visible.
-- The update Settings card and status banner were exercised with a mock update bridge, including download progress, plain-text release notes, restart action, disabled sample state, and busy controls. The automatic-check switch remains usable during a pending check/download; a later cancellation event cannot be overwritten by a stale IPC response.
+Use [WINDOWS-VALIDATION.md](WINDOWS-VALIDATION.md) for the corresponding runtime checks. The working prior release and the successful Linux/cross-target checks are useful evidence, but they do not substitute for exercising this new native helper on Windows.
 
-These checks used example inventory data. They do not establish how every long or unusual real Windows entry will render.
+## References for build and installer behavior
 
-## Outstanding Windows work
-
-The following were **not performed** in this environment:
-
-- Reading a real Windows registry or Appx installation inventory.
-- Invoking real MSI, vendor EXE, Appx, or WinGet uninstalls.
-- UAC approval/denial and elevation-required behavior.
-- Windows PowerShell execution of the setup/build scripts.
-- PyInstaller's Windows helper build, its frozen `--version` gate, a Windows portable build, or launching the package on a clean Windows machine.
-- Inno Setup compilation, fresh installation, uninstall, upgrade, process-handle waiting, or the real Windows lifetime mutex.
-- End-to-end download and installation from a published GitHub release of Uninstallr. No repository or release was created or pushed during this work.
-- Authenticode signing or release certification. Checksums provide download-integrity checks; this build pipeline does not supply publisher signing.
-
-Use `docs/WINDOWS-VALIDATION.md` to record those results on a disposable Windows test machine before treating this alpha as a release for everyday uninstall work.
+- [Rust 1.100.1 release](https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/)
+- [Rust MSVC prerequisites](https://rust-lang.github.io/rustup/installation/windows-msvc.html)
+- [Inno Setup event functions and successful-install stages](https://jrsoftware.org/inno-setup/documentation/topic_scriptevents.htm)
+- [Inno Setup DelTree and reparse points](https://jrsoftware.org/inno-setup/documentation/topic_isxfunc_deltree.htm)
