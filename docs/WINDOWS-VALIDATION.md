@@ -1,6 +1,6 @@
-# Windows validation for the Rust alpha.2 release
+# Windows validation for the Rust alpha.3 release
 
-This checklist is for a disposable native Windows 11 x64 VM with a recoverable snapshot. It is not a record of passed Windows tests. The Rust port has portable engine/protocol tests and MSVC-target source checks; a Linux demo or `cargo check` does not execute Windows registry views, Appx deployment, vendor installers, UAC, the packaged Windows executable, or the Inno install/update/uninstall lifecycle. These native checks still need to be completed for this Rust revision.
+This checklist is for a disposable native Windows 11 x64 VM with a recoverable snapshot. It is not a record of passed Windows tests. The Rust port and alpha.3 vendor-launch policy have portable tests and MSVC-target source checks; a Linux demo or `cargo check` does not execute Windows registry views, Appx deployment, vendor installers, UAC, the packaged Windows executable, or the Inno install/update/uninstall lifecycle. These native checks still need to be completed for this revision, including real administrator consent, alternate credentials, and cancellation.
 
 Keep the same signed-in user for inventory and uninstall tests. Capture the Windows build, privilege level, Node/Electron/WinGet/Inno versions, `rustc --version --verbose`, Cargo version, MSVC/Windows SDK versions, helper `--version`, and the installed test application's version with every result. Use purpose-built test applications and disposable data. For update checks, use a public test repository you control and two distinct application versions; do not replace published production assets to simulate a failure.
 
@@ -131,11 +131,30 @@ Run this section when ready to exercise publication to the configured public rep
 | Vendor argument tail containing quotes, spaces, or shell-looking text | Exact original arguments reach the intended EXE; no command shell runs |
 | Console vendor uninstaller that prompts or writes to stdout | Its own console is usable and its output cannot corrupt the helper JSONL stream |
 | Ambiguous unquoted path, relative executable, script host, or missing EXE | Blocked; no fallback to a shell |
-| EXE requires elevation through its own manifest | Behavior observed and documented; denial/cancel is not treated as success |
+| EXE requires elevation through its own manifest | Error `740` leads to one UAC request for the reviewed EXE; consent launches it, denial records cancellation and stops the queue |
 | Vendor EXE exits before its child has finished | Ambiguous completion is reported; next item does not start as if removal were verified |
 | Current-user Store application | Exact package is removed only for the signed-in user |
 | Exact WinGet ID | The intended package is targeted; ambiguous matches fail instead of selecting another application |
 | Application remains registered after exit code 0 | Report says completion is unverified, not confirmed removed |
+
+## Vendor UAC consent and observation
+
+Use a disposable vendor-uninstaller fixture that can require elevation, record the received arguments, and return controlled results. Also repeat the original Canon IJ Scan Utility case on a recoverable Windows installation if it is available. Record actual observations separately; these expectations do not establish that the Canon uninstall or any UAC prompt has been exercised.
+
+- [ ] Review displays the UAC warning before the native uninstall confirmation. Opening inventory, selecting an app, and creating/cancelling a review never requests administrator permission.
+- [ ] A vendor EXE that runs without elevation launches normally with no added UAC request. A direct-launch error other than `740` fails without trying `runas`.
+- [ ] A reviewed EXE with an elevation-required manifest first returns `740`, then receives exactly one `runas` request. The prompt identifies the intended vendor executable; no elevated Electron window, helper session, or command shell is started.
+- [ ] As an administrator using a normal, unelevated desktop session, approve the real UAC consent prompt. The uninstaller runs, Uninstallr waits for its process, and the reported result matches its exit code and refreshed installation identity. The former alpha.2 `ELEVATION_REQUIRED` message is no longer the outcome for this supported case.
+- [ ] As a standard user, supply a different administrator's credentials at the real UAC prompt. The vendor process gets the approved privilege context; Electron and its helper retain the original user's context. Inventory, current-user Store packages, settings, and Activity still belong to the original user.
+- [ ] Decline or dismiss the UAC request. Activity reports **Cancelled**, exit code `1223`, and the permission-declined explanation. The vendor process did not start, the reviewed item cannot be replayed, and no next batch item or second permission request begins automatically. A later retry needs a new review and native confirmation.
+- [ ] While the UAC prompt or approved vendor process is active, the queue remains busy. **Stop after current** prevents another item without cancelling or killing the current vendor process; **Restart to update** is unavailable.
+- [ ] Test quoted absolute executable paths containing spaces, non-ASCII characters, and Unicode whitespace. The intended EXE receives the original argument tail, including quotes, literal environment-variable text, and shell-looking characters. No second expansion, trimming, truncation, or interpreter changes the parameters.
+- [ ] After approval, a self-removing vendor uninstaller can remove its own executable and directory. The helper's temporary write/delete-denying executable handle is released after the launch API returns and before the process wait.
+- [ ] A long-running approved uninstaller continues beyond the review's expiry without a timeout kill. Its return code is observed once; an expired review cannot start the next item. Codes `3010`/`1641` retain reboot reporting, and installer cancellation retains its explanatory details.
+- [ ] With an instrumented disposable fixture, exercise a launch that supplies no observable process handle and a wait/exit observation error. Both stop the queue with an uncertain failure, make no removal claim, and trigger no retry; the possible vendor process is not forcibly terminated.
+- [ ] Repeated approval, denial, launch failure, and observation failure release owned process, thread, file, and COM resources. Vendor dialogs/console output do not corrupt helper JSONL replies.
+- [ ] MSI still manages its own Windows Installer prompts. Current-user Appx and optional WinGet operations retain their existing launch behavior; neither is routed through this vendor EXE fallback.
+- [ ] Installing or updating Uninstallr itself still uses the per-user Inno path without a UAC prompt. No whole-application administrator workaround is needed for the supported vendor case.
 
 ## Leftovers and local reports
 
@@ -161,6 +180,6 @@ Run this section when ready to exercise publication to the configured public rep
 - [ ] Normal EOF, a protocol I/O error, or an oversized request closes the Rust lifetime handle. `--version` exits without opening a service-session marker. Test with more than one live helper so one exit does not remove another helper's marker.
 - [ ] Repeated registry scans, fingerprint failures, cancelled/failed launches, and temporary-output captures do not leak registry, file, process, thread, or mutex handles. Verify successful and error paths on Windows; source typechecking alone cannot establish handle behavior.
 - [ ] GitHub HTTP requests originate in main; renderer requests, alternate update URLs, arbitrary executable paths, and arbitrary installer arguments cannot be injected through the preload API.
-- [ ] The process runs as the signed-in user; no startup task, service, administrator relaunch, or firewall rule is installed.
+- [ ] Electron and the helper run as the signed-in user even after a vendor UAC request. Only the reviewed vendor EXE can use that request; no startup task, service, whole-application administrator relaunch, or firewall rule is installed.
 
 Record actual evidence and failures in a separate validation report before calling this a tested Windows release. A successful demo run and passing unit tests are useful development evidence, but do not complete this checklist.

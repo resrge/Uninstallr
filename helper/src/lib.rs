@@ -5,6 +5,7 @@ pub mod engine;
 pub mod lifetime;
 pub mod models;
 pub mod protocol;
+pub mod vendor_launch;
 pub mod windows;
 
 pub const VERSION: &str = env!("UNINSTALLR_VERSION");

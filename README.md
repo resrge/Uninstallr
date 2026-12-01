@@ -1,14 +1,14 @@
 # Uninstallr
 
-**0.1.0-alpha.2 · Windows desktop source project · Rust helper**
+**0.1.0-alpha.3 · Windows desktop source project · Rust helper**
 
-A dedicated Windows application manager built with **Electron + Node.js + Rust**. The native helper has been ported from Python to Rust, including Windows inventory, reviewed uninstall plans, execution, verification, and conservative leftover inspection. The Electron interface, Inno Setup 7 installer, and GitHub release updater keep their existing contracts. This source revision needs the Windows checks described in [WINDOWS-VALIDATION.md](docs/WINDOWS-VALIDATION.md).
+A dedicated Windows application manager built with **Electron + Node.js + Rust**. The alpha.2 release ported the native helper from Python to Rust, including Windows inventory, reviewed uninstall plans, execution, verification, and conservative leftover inspection. This alpha.3 revision adds Windows UAC consent for reviewed vendor uninstallers that require administrator permission. The Electron interface, Inno Setup 7 installer, and GitHub release updater keep their existing contracts. This source revision needs the Windows checks described in [WINDOWS-VALIDATION.md](docs/WINDOWS-VALIDATION.md).
 
 ## Start here
 
 For an existing checkout, copy this revision's source into the same project folder and **keep its `.git` directory**. The build moves only the obsolete Python helper sources, tests, and build scripts into `build/legacy-python-backup/migration-*` before recording the source for publication. Those backups preserve local edits and are excluded from Git and packaging. It does not remove a Python installation or your old `.venv`.
 
-This revision is already versioned **0.1.0-alpha.2**, so it can follow the working alpha.1 release. Use a higher version if alpha.2 has already been published. A prior completed build's `--publish-only` receipt belongs to its original source; finish any pending publication before replacing that source.
+This revision is already versioned **0.1.0-alpha.3**, so it can follow alpha.1 or alpha.2. Use a higher version if alpha.3 has already been published. A prior completed build's `--publish-only` receipt belongs to its original source; finish any pending publication before replacing that source.
 
 Extract the source ZIP into a normal development folder, such as `C:\Projects\Uninstallr`. Keep the complete directory together.
 
@@ -81,7 +81,15 @@ Seeing an entry does not guarantee that this alpha can uninstall it. Unsupported
 
 Uninstallr also blocks its own uninstall entry. To remove Uninstallr, close it and use **Windows Settings → Apps → Installed apps**. This keeps its running helper and uninstall queue from blocking its own installer.
 
-MSI removal uses the exact product-code GUID and suppresses automatic restarts. Other vendor uninstallers control their own prompts and restart behavior. A vendor EXE that needs elevation before launch can return Windows error 740; this alpha reports the limitation and does not relaunch the whole application as administrator.
+MSI removal uses the exact product-code GUID and suppresses automatic restarts; Windows Installer manages its own permission prompts. Other vendor uninstallers control their own dialogs and restart behavior.
+
+### Administrator permission for a vendor uninstaller
+
+After you review and confirm a vendor EXE removal, the helper first tries to start that exact executable normally. If Windows refuses that launch with error `740` (elevation required), alpha.3 makes one UAC request for the reviewed executable and its original argument tail. Windows asks for administrator consent or credentials, as appropriate for your account. Approving the prompt starts the vendor uninstaller, and Uninstallr waits for its result before checking whether the application was removed. See Microsoft's [application launch documentation](https://learn.microsoft.com/en-us/windows/win32/shell/launch).
+
+Declining or dismissing that UAC request records **Cancelled** in Activity with an explanation and stops the remaining queue. The review is consumed; trying again requires a new review and confirmation. If Windows starts the uninstaller without returning an observable process, or its result cannot be read, Uninstallr reports an uncertain failure and stops. It does not retry automatically or claim the application was removed.
+
+This replaces alpha.2's `ELEVATION_REQUIRED` result for supported vendor uninstallers such as the reported Canon utility. Uninstallr and its helper continue running as your normal user; you do not need to restart the whole application as administrator. Store removal and the optional WinGet path retain their existing behavior and current-user context. Native Windows consent, credential, and cancellation checks remain required before calling this a tested Windows release.
 
 ### WinGet is an alternate inventory
 
@@ -127,8 +135,8 @@ Publication starts only after a successful build. The publisher verifies the thr
 The three release files are:
 
 ```text
-dist/installer/Uninstallr-0.1.0-alpha.2-Setup-x64.exe
-dist/installer/Uninstallr-0.1.0-alpha.2-Setup-x64.exe.sha256
+dist/installer/Uninstallr-0.1.0-alpha.3-Setup-x64.exe
+dist/installer/Uninstallr-0.1.0-alpha.3-Setup-x64.exe.sha256
 dist/installer/latest.json
 ```
 
@@ -142,7 +150,7 @@ To build for local testing without any GitHub operations:
 
 If a default build completes but a subsequent push or upload fails, retry publication with `.\build-installer.cmd --publish-only`. It requires that completed build's saved receipt and unchanged source and release files. Local-only builds do not create a publication receipt. See [GITHUB.md](docs/GITHUB.md) for retry behavior, account troubleshooting, and version bumps.
 
-The builder also produces `dist/Uninstallr-win32-x64/` and `dist/Uninstallr-0.1.0-alpha.2-windows-x64.zip`. To build only those portable outputs, install the Rust/MSVC prerequisites, run `npm.cmd ci`, then `npm.cmd run build:win`. Keep the complete portable directory together, including `resources/helper/uninstallr-helper.exe`, its third-party notices, and `resources/update-config.json`. The Windows helper links the Microsoft C runtime statically. Recipients do not need Python, Rust, Cargo, or a separate Node.js installation.
+The builder also produces `dist/Uninstallr-win32-x64/` and `dist/Uninstallr-0.1.0-alpha.3-windows-x64.zip`. To build only those portable outputs, install the Rust/MSVC prerequisites, run `npm.cmd ci`, then `npm.cmd run build:win`. Keep the complete portable directory together, including `resources/helper/uninstallr-helper.exe`, its third-party notices, and `resources/update-config.json`. The Windows helper links the Microsoft C runtime statically. Recipients do not need Python, Rust, Cargo, or a separate Node.js installation.
 
 The installer targets native Windows 11 x64, defaults to `%LOCALAPPDATA%\Programs\Uninstallr`, and installs for the signed-in user without requesting administrator privileges. It creates a Start Menu entry and Windows uninstall entry; the desktop shortcut and launch-after-install options are unchecked initially. Upgrades retain the installation directory and remove the obsolete, app-owned `resources/helper/_internal` Python runtime only after successful installation. The old app and helper must finish first; a failed or cancelled installation keeps the old runtime available. Removing the app preserves settings, history, exports, and unrelated files.
 
@@ -157,7 +165,7 @@ The stable installer AppId, install directory, helper filename, JSONL methods, a
 The normal builder publishes source and releases to **`resrge/Uninstallr`**. Follow [GITHUB.md](docs/GITHUB.md) for the workflow and recovery commands. For the next update, change the package version, then run the builder again:
 
 ```powershell
-npm.cmd version 0.1.0-alpha.3 --no-git-tag-version
+npm.cmd version 0.1.0-alpha.4 --no-git-tag-version
 .\build-installer.cmd
 ```
 

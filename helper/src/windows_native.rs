@@ -1,6 +1,7 @@
 //! Native Windows plumbing. All unsafe calls are narrowly scoped and handle-owned.
 use super::{is_one, join_path, local_absolute, normalize_path, ARP_KEY, INVENTORY_LIMIT};
 use crate::models::{Command, HelperError, Record, Result};
+use crate::vendor_launch::{run_vendor, VendorLauncher};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
@@ -11,13 +12,16 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command as ProcessCommand, Stdio};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND,
-    ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0,
+    CloseHandle, ERROR_ELEVATION_REQUIRED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA,
+    ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE,
+};
+use windows_sys::Win32::System::Com::{
+    CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
@@ -29,6 +33,11 @@ use windows_sys::Win32::System::Threading::{
     CreateProcessW, GetExitCodeProcess, WaitForSingleObject, CREATE_NEW_CONSOLE, CREATE_NO_WINDOW,
     INFINITE, PROCESS_INFORMATION, STARTUPINFOW,
 };
+use windows_sys::Win32::UI::Shell::{
+    ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
+    SHELLEXECUTEINFOW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
@@ -518,8 +527,8 @@ pub(super) fn fingerprint(record: &Record, command: &Command) -> Result<Value> {
     )
 }
 fn launch_error(error: io::Error) -> HelperError {
-    if error.raw_os_error() == Some(740) {
-        HelperError::new("ELEVATION_REQUIRED","This vendor uninstaller requires elevation before it can launch. This alpha does not elevate the application; use Windows Settings or run the vendor uninstaller separately.")
+    if error.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED as i32) {
+        HelperError::new("ELEVATION_REQUIRED","Windows requires administrator permission for this command. It was not started; use Windows Settings or the application's own uninstaller.")
     } else {
         HelperError::new(
             "LAUNCH_FAILED",
@@ -527,21 +536,37 @@ fn launch_error(error: io::Error) -> HelperError {
         )
     }
 }
-fn run_raw_vendor(command: &Command, raw: &str) -> Result<(i32, String)> {
-    // arp_command is the only producer of raw commands. It provides exactly one
-    // validated local EXE and never adds environment overrides.
-    if command.argv.len() != 1
-        || !command.env.is_empty()
-        || !local_absolute(&command.argv[0])
-        || raw.contains('\0')
-        || raw.encode_utf16().count() >= 32767
-    {
-        return Err(HelperError::new(
-            "UNSUPPORTED_COMMAND",
-            "The vendor executable or command line is invalid.",
-        ));
+// COM initialization and teardown happen on this one synchronous helper thread.
+// The !Send/!Sync marker prevents this apartment guard from crossing threads.
+struct ComApartment(std::marker::PhantomData<std::rc::Rc<()>>);
+impl ComApartment {
+    fn initialize() -> io::Result<Self> {
+        // SAFETY: no reserved pointer is supplied, and the matching guard owns
+        // the successful initialization count, including the S_FALSE case.
+        let result = unsafe {
+            CoInitializeEx(
+                std::ptr::null(),
+                (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+            )
+        };
+        if result < 0 {
+            return Err(io::Error::other(format!(
+                "Windows could not initialize the administrator permission request (HRESULT 0x{:08X}).",
+                result as u32
+            )));
+        }
+        Ok(Self(std::marker::PhantomData))
     }
-    let executable = wide(&command.argv[0]);
+}
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        // SAFETY: this balances one successful CoInitializeEx on this thread.
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn launch_vendor_direct(executable: &str, raw: &str) -> io::Result<OwnedHandle> {
+    let executable = wide(executable);
     let mut command_line = wide(raw);
     let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
     startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
@@ -565,25 +590,113 @@ fn run_raw_vendor(command: &Command, raw: &str) -> Result<(i32, String)> {
         )
     };
     if success == 0 {
-        return Err(launch_error(last_error()));
+        // Capture the Windows failure before any handle or COM cleanup. Only
+        // ERROR_ELEVATION_REQUIRED is eligible for the policy's one UAC attempt.
+        return Err(last_error());
     }
     let process = OwnedHandle(info.hProcess);
     let thread = OwnedHandle(info.hThread);
     drop(thread);
+    Ok(process)
+}
+
+fn launch_vendor_elevated(executable: &str, parameters: &str) -> io::Result<Option<OwnedHandle>> {
+    // Hold the image against writes/deletes while the consent dialog is open.
+    // Release it on return, before waiting for exit, so a vendor may remove its
+    // own executable. Engine fingerprint revalidation already preceded launch;
+    // this lock narrows the additional consent delay, not the earlier open gap.
+    let image_guard = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(executable)?;
+    let _apartment = ComApartment::initialize()?;
+    let verb = wide("runas");
+    let executable = wide(executable);
+    let parameters = wide(parameters);
+    let mut info = SHELLEXECUTEINFOW::default();
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    // This thread has no message loop: NOASYNC makes launch initialization
+    // finish before return. NOCLOSEPROCESS requests a handle for the unbounded
+    // wait. NO_UI hides routine error dialogs; Windows security prompts remain.
+    // NO_CONSOLE, ASYNCOK, INVOKEIDLIST and NOZONECHECKS are deliberately absent.
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = executable.as_ptr();
+    info.lpParameters = parameters.as_ptr();
+    info.nShow = SW_SHOWNORMAL;
+    // SAFETY: the fixed verb, explicit validated executable and unchanged
+    // parameter tail are NUL-terminated buffers alive for the synchronous call.
+    // No command interpreter, caller-supplied verb or file-association target is
+    // accepted. No helper protocol handles or custom environment are supplied.
+    let success = unsafe { ShellExecuteExW(&mut info) };
+    let error = if success == 0 {
+        Some(last_error())
+    } else {
+        None
+    };
+    // Release before COM teardown as well as before the later process wait.
+    // CoUninitialize may dispatch pending COM messages during cleanup.
+    drop(image_guard);
+    let process = if info.hProcess.is_null() {
+        None
+    } else {
+        Some(OwnedHandle(info.hProcess))
+    };
+    if let Some(error) = error {
+        if process.is_some() {
+            // The documented success contract was not satisfied, but a handle
+            // may mean a process started. Do not report cancellation/no launch,
+            // and never retry. The owned handle closes without killing it.
+            return Err(io::Error::other(format!(
+                "Windows returned an uninstaller process while reporting a launch error ({error}). It may still be running; check Windows before retrying."
+            )));
+        }
+        return Err(error);
+    }
+    // TRUE does not guarantee a process handle. The policy treats None as an
+    // unobserved launch and stops, without re-launching or claiming removal.
+    Ok(process)
+}
+
+fn wait_for_vendor(process: OwnedHandle) -> io::Result<i32> {
     // SAFETY: the process handle is valid for the entire wait. Removal has no
     // timeout and is never force-killed, including when cancellation is requested.
     if unsafe { WaitForSingleObject(process.0, INFINITE) } != WAIT_OBJECT_0 {
-        return Err(launch_error(last_error()));
+        return Err(last_error());
     }
     let mut code = 0_u32;
     // SAFETY: process is still owned and code is a writable output parameter.
     if unsafe { GetExitCodeProcess(process.0, &mut code) } == 0 {
-        return Err(launch_error(last_error()));
+        return Err(last_error());
     }
-    Ok((
-        code as i32,
-        "Vendor messages are shown in its own window.".to_owned(),
-    ))
+    Ok(code as i32)
+}
+
+struct NativeVendorLauncher;
+impl VendorLauncher for NativeVendorLauncher {
+    type Process = OwnedHandle;
+
+    fn launch_direct(&mut self, executable: &str, raw: &str) -> io::Result<Self::Process> {
+        launch_vendor_direct(executable, raw)
+    }
+
+    fn launch_elevated(
+        &mut self,
+        executable: &str,
+        parameters: &str,
+    ) -> io::Result<Option<Self::Process>> {
+        launch_vendor_elevated(executable, parameters)
+    }
+
+    fn wait(&mut self, process: Self::Process) -> io::Result<i32> {
+        wait_for_vendor(process)
+    }
+}
+
+fn run_raw_vendor(command: &Command, raw: &str) -> Result<(i32, String)> {
+    // The portable policy validates the command/parameter boundary and permits
+    // one elevation attempt only after CreateProcess reports error740.
+    run_vendor(command, raw, &mut NativeVendorLauncher)
 }
 pub(super) fn run(command: &Command) -> Result<(i32, String)> {
     if let Some(raw) = &command.raw_commandline {

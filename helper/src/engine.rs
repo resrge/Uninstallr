@@ -274,7 +274,11 @@ impl Engine {
         match code {
             1602 | 1223 => {
                 result["status"] = json!("cancelled");
-                result["message"] = json!("The uninstall operation was cancelled.");
+                result["message"] = json!(if details.is_empty() {
+                    "The uninstall operation was cancelled.".to_owned()
+                } else {
+                    format!("The uninstall operation was cancelled. {details}")
+                });
             }
             0 | 3010 | 1641 => {
                 let reboot = matches!(code, 3010 | 1641);

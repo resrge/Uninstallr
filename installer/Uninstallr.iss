@@ -7,10 +7,10 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0-alpha.2"
+  #define AppVersion "0.1.0-alpha.3"
 #endif
 #ifndef AppVersionNumeric
-  #define AppVersionNumeric "0.1.0.2"
+  #define AppVersionNumeric "0.1.0.3"
 #endif
 #ifndef SourceDir
   #define SourceDir AddBackslash(SourcePath) + "..\dist\Uninstallr-win32-x64"

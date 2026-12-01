@@ -40,7 +40,7 @@ The optional third configuration argument chooses `auto`, `stable`, or `preview`
 
 | Setting | Eligible releases |
 | --- | --- |
-| `auto` | Preview releases for a prerelease app version such as `0.1.0-alpha.2`; stable releases for a normal version such as `0.1.0` |
+| `auto` | Preview releases for a prerelease app version such as `0.1.0-alpha.3`; stable releases for a normal version such as `0.1.0` |
 | `stable` | Published releases that have a stable version and are not marked as prereleases |
 | `preview` | Published preview and stable releases |
 
@@ -48,10 +48,10 @@ For example, `npm.cmd run configure:updates -- resrge Uninstallr stable` pins th
 
 ## Publish each update
 
-The supplied Rust port is already alpha.2. To publish a later update, choose a new version and run the Windows build launcher:
+The supplied revision is already alpha.3 and adds vendor-uninstaller UAC support to the alpha.2 Rust port. Build that version directly if it has not been published. To publish a later update, choose a new version and run the Windows build launcher:
 
 ```powershell
-npm.cmd version 0.1.0-alpha.3 --no-git-tag-version
+npm.cmd version 0.1.0-alpha.4 --no-git-tag-version
 .\build-installer.cmd
 ```
 
@@ -59,8 +59,8 @@ The launcher commits and pushes the source and publishes a GitHub Release tagged
 
 | Asset | Example |
 | --- | --- |
-| Installer | `Uninstallr-0.1.0-alpha.3-Setup-x64.exe` |
-| Checksum | `Uninstallr-0.1.0-alpha.3-Setup-x64.exe.sha256` |
+| Installer | `Uninstallr-0.1.0-alpha.4-Setup-x64.exe` |
+| Checksum | `Uninstallr-0.1.0-alpha.4-Setup-x64.exe.sha256` |
 | Update metadata | `latest.json` |
 
 Keep the generated filenames unchanged and use assets from the same build. Alpha, beta, and release-candidate versions are marked as prereleases automatically. Give each published update a new version and tag; the publisher does not replace a published version.
@@ -69,7 +69,9 @@ To test before publication, build with `.\build-installer.cmd --local-only` and 
 
 ## Upgrading from the Python helper
 
-The Rust alpha.2 release keeps the same installer AppId, application directory, helper filename, protocol, and local settings/history. Existing alpha.1 installations on the preview/auto channel can receive it through the normal GitHub updater. Setup waits for the old app and helper to finish and removes only the obsolete `resources/helper/_internal` runtime after the new installation succeeds. Failed or cancelled setup does not trigger that cleanup. The new helper does not require Python or an installed Rust toolchain. This upgrade path is implemented; its actual Windows execution must be validated with the new installer.
+Rust releases, beginning with alpha.2, keep the same installer AppId, application directory, helper filename, protocol, and local settings/history. Existing alpha.1 or alpha.2 installations on the preview/auto channel can receive a published alpha.3 through the normal GitHub updater. Setup waits for the old app and helper to finish and removes only the obsolete `resources/helper/_internal` runtime after the new installation succeeds. Failed or cancelled setup does not trigger that cleanup. The new helper does not require Python or an installed Rust toolchain. This upgrade path is implemented; its actual Windows execution must be validated with the new installer.
+
+The alpha.3 vendor-uninstaller permission flow does not change update installation privileges. Uninstallr's Setup remains per-user and does not request UAC. The new vendor UAC request applies only when a reviewed EXE needs elevation after an ordinary launch attempt; it does not elevate Electron, change the user's settings/history location, or switch current-user Store scope. An active uninstall or pending permission request continues to block **Restart to update**.
 
 ## Download verification and trust
 

@@ -1,7 +1,7 @@
 {
   "name": "uninstallr",
   "productName": "Uninstallr",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "description": "A local Windows uninstall manager with an Electron interface and native Rust helper.",
   "author": "resrge",
   "repository": {
@@ -10,8 +10,14 @@
   },
   "private": true,
   "main": "src/main/main.cjs",
-  "engines": { "node": ">=22.12.0" },
-  "updates": { "owner": "resrge", "repo": "Uninstallr", "channel": "auto" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "updates": {
+    "owner": "resrge",
+    "repo": "Uninstallr",
+    "channel": "auto"
+  },
   "scripts": {
     "prestart": "node scripts/build-helper.cjs",
     "start": "electron .",

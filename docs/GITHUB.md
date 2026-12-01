@@ -26,7 +26,7 @@ The launcher performs these stages:
 5. Creates `resrge/Uninstallr` if needed, commits the project source, and pushes the current branch and matching version tag.
 6. Uploads the three release assets to a draft, verifies the upload, and then publishes the release.
 
-Repository creation and publication happen after the installer has been built successfully. A failed build returns an error instead of pushing a release. The current `0.1.0-alpha.2` version is published as a prerelease.
+Repository creation and publication happen after the installer has been built successfully. A failed build returns an error instead of pushing a release. The current `0.1.0-alpha.3` version will be marked as a prerelease when published.
 
 The source ZIP contains no Git history. For a fresh extraction, the workflow initializes a repository in the project folder. An existing checkout retains its branch and history. The workflow respects `.gitignore`, so dependencies, legacy-source backups, Cargo target directories, build output, installer files, and ignored local credentials are excluded from the source commit. Installers are uploaded as Release assets rather than committed to Git.
 
@@ -74,11 +74,11 @@ The build writes three related files under `dist/installer`:
 
 | File for the current version | Purpose |
 | --- | --- |
-| `Uninstallr-0.1.0-alpha.2-Setup-x64.exe` | Windows x64 installer |
-| `Uninstallr-0.1.0-alpha.2-Setup-x64.exe.sha256` | Installer SHA-256 checksum |
+| `Uninstallr-0.1.0-alpha.3-Setup-x64.exe` | Windows x64 installer |
+| `Uninstallr-0.1.0-alpha.3-Setup-x64.exe.sha256` | Installer SHA-256 checksum |
 | `latest.json` | Installer version, filename, byte count, platform, architecture, and checksum |
 
-The publisher derives the tag from `package.json`: version `0.1.0-alpha.2` becomes `v0.1.0-alpha.2`. It uses the source commit being published and checks the three files as a set. Keep their generated names intact.
+The publisher derives the tag from `package.json`: version `0.1.0-alpha.3` becomes `v0.1.0-alpha.3`. It uses the source commit being published and checks the three files as a set. Keep their generated names intact.
 
 `package.json` is already configured with `updates.owner` set to `resrge`, `updates.repo` set to `Uninstallr`, and `updates.channel` set to `auto`. You do not need to run a separate update configuration command for this repository.
 
@@ -86,13 +86,13 @@ Installed copies automatically check for a newer eligible release. A download ha
 
 ## Publish the next version
 
-The supplied Rust port is already alpha.2. Build it directly if that version has not been published.
+The supplied revision is already alpha.3 and adds vendor-uninstaller UAC support to the alpha.2 Rust port. Build it directly if alpha.3 has not been published.
 
-Change the version before publishing another update. For example, after `0.1.0-alpha.2`, run:
+Change the version before publishing another update. For example, after `0.1.0-alpha.3`, run:
 
 ```powershell
 Set-Location "C:\Projects\Uninstallr"
-npm.cmd version 0.1.0-alpha.3 --no-git-tag-version
+npm.cmd version 0.1.0-alpha.4 --no-git-tag-version
 .\build-installer.cmd
 ```
 
@@ -102,7 +102,7 @@ Use a higher version for each published update. Alpha, beta, and release-candida
 
 ## Troubleshooting
 
-### Build succeeds but draft identity validation fails
+### Historical alpha.1 recovery: build succeeds but draft identity validation fails
 
 An earlier publisher could finish the installer, save the successful-build receipt, create the repository, and push the branch/tag, then reject the new GitHub draft before uploading its assets. The installer already built in this case, for example:
 
@@ -126,7 +126,7 @@ The launcher defaults to the original project at `C:\Projects\Uninstallr` and re
 
 The older project's regular `build-installer.cmd --publish-only` still uses its older validation; the external launcher is the recovery route for this particular failure. The recovery performs its checks against the actual draft when run; no live draft inspection or successful publication is implied by these instructions.
 
-After recovery confirms publication of `v0.1.0-alpha.1`, apply the Rust source revision, preserving the existing Git metadata. This source is already versioned alpha.2, so build it directly:
+After recovery confirms publication of `v0.1.0-alpha.1`, apply the current source revision, preserving the existing Git metadata. The first Rust port was alpha.2; this source is already alpha.3. Build it directly if alpha.3 has not been published:
 
 ```powershell
 Set-Location "C:\Projects\Uninstallr"

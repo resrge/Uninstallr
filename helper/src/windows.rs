@@ -245,7 +245,12 @@ fn expand_vars_with(command: &str, lookup: impl Fn(&str) -> Option<String>) -> S
 }
 fn executable_and_tail(command: &str) -> Result<(String, String)> {
     let expanded = expand_vars(command);
-    let command = expanded.trim();
+    literal_executable_and_tail(expanded.trim())
+}
+
+/// Split a command that has already been expanded and reviewed. Do not expand
+/// environment variables again when forwarding its opaque argument tail to UAC.
+pub(crate) fn literal_executable_and_tail(command: &str) -> Result<(String, String)> {
     if command.is_empty() || command.contains(['\0', '\r', '\n']) {
         return Err(HelperError::new(
             "UNSUPPORTED_COMMAND",
@@ -288,7 +293,7 @@ fn executable_and_tail(command: &str) -> Result<(String, String)> {
 /// Windows CRT quoting for previews and the executable portion only. Vendor
 /// arguments are deliberately never split or requoted.
 fn quote_arg(value: &str) -> String {
-    if !value.is_empty() && !value.contains([' ', '\t', '"']) {
+    if !value.is_empty() && !value.contains('"') && !value.chars().any(char::is_whitespace) {
         return value.to_owned();
     }
     let mut out = String::from("\"");
@@ -468,6 +473,7 @@ fn arp_command(
     }
     warnings
         .push("The vendor uninstaller controls its own prompts and restart behavior.".to_owned());
+    warnings.push("If Windows requires administrator permission, a UAC prompt will appear for this uninstaller. Declining it cancels this operation and stops the batch.".to_owned());
     Ok(Command {
         argv: vec![executable],
         preview: raw_line.clone(),
@@ -1235,6 +1241,57 @@ mod tests {
         assert!(command.env.is_empty());
         assert!(!command.preview.contains("cmd.exe"));
     }
+    #[test]
+    fn vendor_review_explains_conditional_uac_for_user_and_machine_entries() {
+        for hive in ["HKCU", "HKLM"] {
+            let record = arp_record(
+                hive,
+                64,
+                "canon-test",
+                json!({
+                    "DisplayName": "Canon IJ Scan Utility",
+                    "UninstallString": r#""C:\Program Files\Canon\uninstall.exe" /uninstall"#
+                }),
+                SYSTEM,
+            );
+            let command = arp_command(&record, SYSTEM, false, false).unwrap();
+            assert!(command.warnings.iter().any(
+                |warning| warning.contains("UAC prompt") && warning.contains("stops the batch")
+            ));
+            assert_eq!(command.requires_elevation, hive == "HKLM");
+        }
+    }
+
+    #[test]
+    fn reviewed_unicode_whitespace_executable_survives_the_launch_boundary() {
+        use crate::vendor_launch::{run_vendor, VendorLauncher};
+        struct Launcher(String);
+        impl VendorLauncher for Launcher {
+            type Process = ();
+            fn launch_direct(&mut self, exe: &str, _raw: &str) -> std::io::Result<()> {
+                assert_eq!(exe, self.0);
+                Err(std::io::Error::from_raw_os_error(740))
+            }
+            fn launch_elevated(&mut self, exe: &str, tail: &str) -> std::io::Result<Option<()>> {
+                assert_eq!(exe, self.0);
+                assert_eq!(tail, " /uninstall");
+                Ok(Some(()))
+            }
+            fn wait(&mut self, _process: ()) -> std::io::Result<i32> {
+                Ok(0)
+            }
+        }
+        for whitespace in ['\u{00a0}', '\u{2003}'] {
+            let exe = format!("C:\\Apps\\Canon{whitespace}Tools\\uninstall.exe");
+            let input = format!("\"{exe}\" /uninstall");
+            let record = desktop("Canon test", "canon-test", &input);
+            let command = arp_command(&record, SYSTEM, false, false).unwrap();
+            let raw = command.raw_commandline.as_deref().unwrap();
+            assert_eq!(raw, input);
+            assert_eq!(run_vendor(&command, raw, &mut Launcher(exe)).unwrap().0, 0);
+        }
+    }
+
     #[test]
     fn environment_expansion_preserves_unknowns_and_quoted_values() {
         let lookup = |key: &str| {

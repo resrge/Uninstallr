@@ -21,6 +21,7 @@ struct State {
     leftovers: Vec<(String, Vec<String>)>,
     error_at: Option<&'static str>,
     exit_code: i32,
+    details: String,
     verified_absent: bool,
     fingerprint_marker: String,
     command_marker: String,
@@ -105,7 +106,7 @@ impl Backend for FakeBackend {
         let mut state = self.0.borrow_mut();
         state.runs.push(id(record).into());
         state.clock.set(state.clock.get() + state.run_duration);
-        Ok((state.exit_code, "Vendor details.".into()))
+        Ok((state.exit_code, state.details.clone()))
     }
     fn verify_absent(&mut self, _record: &Record) -> Result<(bool, String)> {
         self.error("verify")?;
@@ -172,6 +173,7 @@ impl Fixture {
             leftovers: vec![],
             error_at: None,
             exit_code: 0,
+            details: "Vendor details.".into(),
             verified_absent: false,
             fingerprint_marker: "original-file-hash".into(),
             command_marker: "original-command".into(),
@@ -572,6 +574,38 @@ fn vendor_exit_statuses_require_positive_verification_before_claiming_removal() 
                 .contains("restart is required"));
         }
     }
+}
+
+#[test]
+fn uac_cancellation_keeps_its_message_skips_verification_and_consumes_the_review() {
+    let mut f = Fixture::new();
+    f.scan();
+    let plan = f.desktop_plan();
+    {
+        let mut state = f.state.borrow_mut();
+        state.exit_code = 1223;
+        state.details = "The Windows administrator permission request was declined or cancelled. The vendor uninstaller was not started.".into();
+        // This would make execute fail if a cancelled launch tried verification.
+        state.error_at = Some("verify");
+        state.verified_absent = true;
+    }
+    let result = f.execute_desktop(&plan).unwrap();
+    assert_eq!(result["status"], "cancelled");
+    assert_eq!(result["exitCode"], 1223);
+    assert_eq!(result["rebootRequired"], false);
+    assert!(result["message"]
+        .as_str()
+        .unwrap()
+        .contains("administrator permission"));
+    assert!(result["message"].as_str().unwrap().contains("not started"));
+    error_code(f.execute_desktop(&plan), "PLAN_USED");
+    let report = f
+        .engine
+        .handle("scanLeftovers", &json!({"appIds": [f.desktop]}))
+        .unwrap();
+    assert!(report["candidates"].as_array().unwrap().is_empty());
+    assert!(f.state.borrow().leftovers.is_empty());
+    assert_eq!(f.state.borrow().runs.len(), 1);
 }
 
 #[test]

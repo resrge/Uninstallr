@@ -1,6 +1,6 @@
 [package]
 name = "uninstallr-helper"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition = "2021"
 rust-version = "1.85"
 publish = false
@@ -32,6 +32,9 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Registry",
     "Win32_Storage_FileSystem",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Com",
 ] }
 
 [build-dependencies]

@@ -1,6 +1,8 @@
 # Build with Inno Setup 7
 
-Uninstallr 0.1.0-alpha.2 requires **Inno Setup 7.0 or newer** and generates a native x64 Setup executable containing Electron and the compiled Rust helper. The application target remains native Windows 11 x64. The stable application identity, asset names, and in-app update switches are unchanged.
+Uninstallr 0.1.0-alpha.3 requires **Inno Setup 7.0 or newer** and generates a native x64 Setup executable containing Electron and the compiled Rust helper. The application target remains native Windows 11 x64. The stable application identity, asset naming pattern, and in-app update switches are unchanged.
+
+Alpha.3's new UAC request applies only when a reviewed vendor uninstaller requires administrator permission. Uninstallr Setup and in-app updates remain per-user with `PrivilegesRequired=lowest`; installing or updating Uninstallr does not require an administrator prompt. Electron and the helper also continue running in the signed-in user's context. The vendor consent path has its own native Windows checks in [WINDOWS-VALIDATION.md](WINDOWS-VALIDATION.md).
 
 ## Build
 

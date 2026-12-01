@@ -1,4 +1,4 @@
-# Uninstallr local protocol (Rust alpha.2)
+# Uninstallr local protocol (Rust alpha.3)
 
 The Electron main process owns the compiled Rust helper over private stdin/stdout. There is no HTTP server or listening network port. Each request and reply is one UTF-8 JSON line; stderr is diagnostics only. The migration preserves the five methods and result schemas used by the Electron UI. GitHub update requests belong to Electron main and do not travel through this helper protocol.
 
@@ -32,6 +32,10 @@ Before serving requests on Windows, the helper opens and holds the shared `Local
 `appIds` contains 1–50 distinct strings, each 1–160 characters long. `includeWinget` and `silent` accept booleans only. IDs retain the existing `source:` plus 24-character SHA-256 prefix of the exact UTF-8 source identity. Plans use OS-random tokens, retain at most 20 reviews, and enforce expiry with a monotonic clock. An already-running operation can finish after expiry; the next item cannot begin from that expired plan. Private source records, commands, and executable fingerprints never become caller-supplied execution parameters.
 
 Before launch, a fingerprint read error fails the attempt instead of accepting an unknown file identity. WinGet export omission never confirms removal. MSI exit codes `3010` and `1641` set `rebootRequired`; `1602` and `1223` report cancellation. These are operation results, while missing, expired, or already-used reviews return protocol errors. `startedAt` and `finishedAt` accompany an attempted operation even when revalidation fails.
+
+Alpha.3's vendor UAC path uses the same `execute` request and result schema. After a normal launch fails specifically with Windows error `740`, the helper may request `runas` once for the validated vendor executable and original argument tail. A declined UAC request returns `status:"cancelled"`, `exitCode:1223`, and a `message` explaining that administrator permission was declined or cancelled and the vendor uninstaller did not start. Activity retains that detail. The item is already consumed and main stops the batch; neither layer silently retries it.
+
+For an accepted launch with a process handle, `execute` stays pending until that process exits and normal verification completes. A successful launch without an observable process produces a `failed` operation with `UNINSTALL_UNOBSERVED` in its message. A wait/exit observation error similarly reports `OBSERVATION_FAILED`. Those failures mean the uninstaller may still be running; they do not prove launch failure or removal. No automatic retry follows. The caller cannot select an elevation verb, supply a different executable/argument tail, or elevate Electron/the helper through this protocol. Appx, WinGet, and MSI requests retain their existing contracts.
 
 Uninstallr's own Win32 and WinGet entries are protected in inventory and command validation. They have `canUninstall:false` and a reason directing the user to close Uninstallr and remove it through Windows Settings. The exact name/key rules are documented in [ARCHITECTURE.md](ARCHITECTURE.md). An attempted protected operation raises `PROTECTED`; changing a renderer selection cannot bypass the helper rule.
 
