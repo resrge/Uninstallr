@@ -1,0 +1,32 @@
+{
+  "name": "uninstallr",
+  "productName": "Uninstallr",
+  "version": "0.1.0-alpha.1",
+  "description": "A local Windows uninstall manager with an Electron interface and Python helper.",
+  "author": "resrge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/resrge/Uninstallr.git"
+  },
+  "private": true,
+  "main": "src/main/main.cjs",
+  "engines": { "node": ">=22.12.0" },
+  "updates": { "owner": "resrge", "repo": "Uninstallr", "channel": "auto" },
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "doctor": "node scripts/doctor.cjs",
+    "test": "node --test tests/*.test.cjs && node scripts/test-python.cjs",
+    "test:node": "node --test tests/*.test.cjs",
+    "test:python": "node scripts/test-python.cjs",
+    "setup": "powershell.exe -NoProfile -File scripts/setup.ps1",
+    "build:helper": "powershell.exe -NoProfile -File scripts/build-helper.ps1",
+    "build:win": "node scripts/build-win.cjs",
+    "build:installer": "cmd.exe /d /c build-installer.cmd --no-pause",
+    "configure:updates": "node scripts/configure-updates.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.2.0",
+    "electron": "45.5.0"
+  }
+}

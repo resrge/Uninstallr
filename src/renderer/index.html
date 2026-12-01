@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <title>Uninstallr</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="sample.js" defer></script>
+  <script src="updates.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+      <symbol id="i-scan" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M3 12h18"/><path d="m9 8 3-2 3 2m-6 8 3 2 3-2"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5"/></symbol>
+      <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5h6l2 3h10v12H3V7Z"/></symbol>
+      <symbol id="i-drive" viewBox="0 0 24 24"><path d="m5 4-3 12v4h20v-4L19 4H5ZM2 16h20m-5 2h.1m3 0h.1"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+      <symbol id="i-warning" viewBox="0 0 24 24"><path d="m12 3 10 18H2L12 3Zm0 6v5m0 3v.1"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M6 6.5h.1m3 0h.1"/></symbol>
+      <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8l9-5Zm-9 5 9 5 9-5m-9 5v9M7.5 5.5l9 5"/></symbol>
+    </defs>
+  </svg>
+
+  <aside class="sidebar">
+    <a class="brand" href="#installed" aria-label="Uninstallr home">
+      <span class="brand-mark" aria-hidden="true"><span></span></span><span>Uninstallr<span class="brand-dot">.</span></span>
+    </a>
+    <div class="sidebar-label">WORKSPACE</div>
+    <nav aria-label="Main navigation">
+      <button class="nav-item active" data-page="installed"><svg><use href="#i-grid"/></svg><span>Installed apps</span><span class="nav-count" id="nav-app-count">—</span></button>
+      <button class="nav-item" data-page="leftovers"><svg><use href="#i-scan"/></svg><span>Leftovers</span></button>
+      <button class="nav-item" data-page="activity"><svg><use href="#i-clock"/></svg><span>Activity</span><span class="nav-dot hidden" id="activity-dot"></span></button>
+      <button class="nav-item" data-page="settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="local-card"><svg><use href="#i-shield"/></svg><strong>Local by design</strong><p>Your app inventory stays<br>on this computer.</p></div>
+      <div class="sidebar-footer"><span class="status-dot"></span><span id="sidebar-mode">Connecting to helper</span><span class="version" id="sidebar-version">DEVELOPMENT</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="page-header">
+      <div><div class="eyebrow">YOUR COMPUTER, CLEARER</div><h1 id="page-title">Installed apps</h1><p id="page-description">See what’s installed. Choose what stays.</p></div>
+      <div class="header-actions"><button class="button secondary" id="export-button"><svg><use href="#i-export"/></svg>Export</button><button class="button secondary" id="refresh-button"><svg><use href="#i-refresh"/></svg>Refresh</button></div>
+    </header>
+
+    <div id="mode-banner" class="notice info hidden"><svg><use href="#i-info"/></svg><p></p><span class="notice-tag">PREVIEW</span></div>
+    <div id="error-banner" class="notice danger hidden" role="alert"><svg><use href="#i-warning"/></svg><p></p><button class="icon-button" id="dismiss-error" aria-label="Dismiss error"><svg><use href="#i-close"/></svg></button></div>
+
+    <section id="update-banner" class="notice info update-banner hidden" aria-label="Application update" aria-live="polite">
+      <svg aria-hidden="true"><use href="#i-export"/></svg>
+      <div class="update-banner-copy"><strong id="update-banner-title">An update is available</strong><p id="update-banner-message"></p></div>
+      <button class="button primary hidden" id="update-banner-install">Restart to update</button>
+    </section>
+
+    <section id="queue-panel" class="queue-panel hidden" aria-label="Uninstall progress" aria-live="polite">
+      <div class="queue-top"><div><span class="status-dot"></span><strong id="queue-title">Preparing queue</strong><span id="queue-summary"></span></div><button class="button small secondary" id="stop-button"><svg><use href="#i-stop"/></svg>Stop after current</button></div>
+      <progress id="queue-progress" value="0" max="1"></progress>
+    </section>
+
+    <section class="page" id="page-installed" aria-labelledby="page-title">
+      <div class="stats-grid">
+        <article class="stat-card"><span class="stat-icon blue"><svg><use href="#i-grid"/></svg></span><div class="stat-label">Installed applications</div><div class="stat-value" id="stat-apps">—</div><div class="stat-note" id="stat-apps-note">Waiting for inventory</div></article>
+        <article class="stat-card"><span class="stat-icon mint"><svg><use href="#i-drive"/></svg></span><div class="stat-label">Reported storage</div><div class="stat-value" id="stat-size">—</div><div class="stat-note" id="stat-size-note">Installer estimates, when available</div></article>
+        <article class="stat-card"><span class="stat-icon lilac"><svg><use href="#i-check"/></svg></span><div class="stat-label">Ready to review</div><div class="stat-value" id="stat-selected">0<span> apps</span></div><div class="stat-note" id="stat-selected-note">You’re in control of every removal</div></article>
+      </div>
+
+      <div class="inventory-layout">
+        <div class="inventory-card">
+          <div class="inventory-heading"><h2>Application library</h2><span id="scan-time">Not scanned yet</span></div>
+          <div class="source-tabs" role="tablist" aria-label="Application source">
+            <button role="tab" aria-selected="true" class="source-tab active" data-source="native">All apps <span id="count-native">0</span></button>
+            <button role="tab" aria-selected="false" class="source-tab" data-source="win32">Windows <span id="count-win32">0</span></button>
+            <button role="tab" aria-selected="false" class="source-tab" data-source="store">Store <span id="count-store">0</span></button>
+            <button role="tab" aria-selected="false" class="source-tab" data-source="winget">WinGet <span id="count-winget">0</span><span class="alt-label">ALT</span></button>
+          </div>
+          <div class="inventory-filters">
+            <label class="search-field"><svg><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search apps or publishers…" autocomplete="off" spellcheck="false" aria-label="Search applications"></label>
+            <select id="scope-filter" aria-label="Filter by installation scope"><option value="all">All scopes</option><option value="user">Current user</option><option value="machine">All users</option><option value="unknown">Unknown scope</option></select>
+            <select id="sort-select" aria-label="Sort applications"><option value="name">Name A–Z</option><option value="size">Largest first</option><option value="date">Newest first</option></select>
+          </div>
+          <div id="winget-note" class="inline-note hidden"><svg><use href="#i-info"/></svg><span>Alternate WinGet records may also appear under Windows or Store. Review them in a separate batch.</span></div>
+          <div id="source-notice" class="inline-note hidden"><svg><use href="#i-info"/></svg><span></span></div>
+          <div class="table-wrap">
+            <table class="app-table"><thead><tr><th class="check-cell"><input id="select-all" type="checkbox" aria-label="Select all visible removable applications"></th><th>Application</th><th class="size-column">Size <span class="muted">↓</span></th><th class="source-column">Source</th><th class="row-arrow-cell"><span class="sr-only">Details</span></th></tr></thead><tbody id="apps-body"></tbody></table>
+            <div id="apps-empty" class="empty-state hidden"><span class="empty-icon"><svg><use href="#i-grid"/></svg></span><h3>No applications found</h3><p>Try a different search or filter.</p></div>
+            <div id="apps-loading" class="loading-state"><span class="spinner"></span><h3>Reading your app inventory</h3><p>This may take a moment.</p></div>
+          </div>
+          <footer class="inventory-footer"><span id="result-count">Loading applications…</span><span><svg><use href="#i-lock"/></svg>Nothing changes until you confirm</span></footer>
+        </div>
+
+        <aside class="details-card" aria-label="Application details" id="details-card">
+          <div class="details-heading">APPLICATION DETAILS<span class="small-dot"></span></div>
+          <div id="details-empty"><span class="empty-icon"><svg><use href="#i-box"/></svg></span><h3>A little more detail</h3><p>Select an application to see its installation information and available actions.</p></div>
+          <div id="details-content" class="hidden"></div>
+        </aside>
+      </div>
+      <div id="selection-bar" class="selection-bar hidden"><div><span class="selection-count" id="selection-count">0</span><strong id="selection-label">apps selected</strong><span id="selection-size"></span><button class="text-button" id="clear-selection">Clear</button></div><div><button class="button primary" id="review-button">Review uninstall<svg><use href="#i-arrow"/></svg></button></div></div>
+    </section>
+
+    <section class="page hidden" id="page-leftovers" aria-labelledby="page-title">
+      <div class="section-intro"><div class="section-icon"><svg><use href="#i-scan"/></svg></div><div><h2>Inspect paths after removal</h2><p>Inspect the 50 most recent verified removals from this session. The helper checks their recorded app-owned locations; a candidate path is not proof that it is safe to delete.</p></div><span class="pill">READ ONLY</span></div>
+      <div class="panel leftover-controls"><div><h3>Recent verified removals this session</h3><p id="leftover-selection-description">No verified removals yet. Complete an uninstall to make its recorded paths available for inspection.</p></div><div><button class="button secondary" id="choose-apps-button">Installed apps</button><button class="button primary" id="scan-leftovers-button" disabled><svg><use href="#i-scan"/></svg>Inspect recent removals</button></div></div>
+      <div id="leftover-warnings" class="hidden"></div>
+      <div class="panel"><div class="panel-heading"><h2>Path review</h2><span id="leftover-count" class="muted">No inspection yet</span></div><div id="leftovers-list"><div class="empty-state"><span class="empty-icon"><svg><use href="#i-folder"/></svg></span><h3>Inspect after a verified removal</h3><p>Inspection uses removal records from this session only. Historical removals from earlier sessions are unavailable. Files and registry entries are never deleted in this alpha.</p></div></div></div>
+    </section>
+
+    <section class="page hidden" id="page-activity" aria-labelledby="page-title"><div class="panel"><div class="panel-heading"><h2>Uninstall history</h2><span class="muted" id="history-count">0 operations</span></div><div id="activity-list"><div class="empty-state"><span class="empty-icon"><svg><use href="#i-clock"/></svg></span><h3>A clean slate</h3><p>Your uninstall results will appear here, including cancellations, errors, and any restart requirements.</p></div></div></div></section>
+
+    <section class="page hidden" id="page-settings" aria-labelledby="page-title">
+      <div class="settings-grid"><div class="panel"><div class="panel-heading"><h2>Discovery</h2></div><div class="setting-row"><div><h3>Include WinGet</h3><p>Add an alternate view of packages recognized by the configured WinGet source. This may contact that source. Existing source agreements must already be accepted.</p></div><label class="switch"><input type="checkbox" id="winget-toggle" aria-label="Include WinGet in inventory"><span></span></label></div><div class="setting-footer"><svg><use href="#i-info"/></svg><p>WinGet records are kept separate to avoid counting the same application twice. Changing this setting refreshes the inventory.</p></div></div>
+      <div class="panel"><div class="panel-heading"><h2>Removal behavior</h2><span class="pill">BUILT IN</span></div><div class="setting-detail"><svg><use href="#i-shield"/></svg><div><h3>Review before running</h3><p>Every batch has a command preview and a final desktop confirmation.</p></div></div><div class="setting-detail"><svg><use href="#i-clock"/></svg><div><h3>One app at a time</h3><p>Cancellation or an uncertain result stops the remaining queue. Stop requests wait for the current uninstaller.</p></div></div><div class="setting-detail"><svg><use href="#i-folder"/></svg><div><h3>Read-only path inspection</h3><p>Available after a verified removal in the current session. Leftover files and registry keys are never deleted.</p></div></div></div>
+      <div class="panel updates-panel" aria-labelledby="updates-heading">
+        <div class="panel-heading"><h2 id="updates-heading">App updates</h2><span id="update-status-pill" class="pill">CHECKING SETUP</span></div>
+        <div class="setting-row update-preference"><div><h3>Check and download automatically</h3><p>Checks for new versions and downloads them in the background. You choose when to restart and install.</p></div><label class="switch"><input type="checkbox" id="update-auto-check" aria-label="Check for and download updates automatically" disabled><span></span></label></div>
+        <div class="update-status-body" aria-live="polite">
+          <h3 id="update-status-title">Checking update availability</h3><p id="update-status-message">Reading this build’s update settings.</p>
+          <div id="update-progress-wrap" class="hidden"><progress id="update-progress" max="1" value="0" aria-label="Update download progress"></progress><span id="update-progress-text"></span></div>
+          <p id="update-inline-error" class="update-inline-error hidden" role="alert"></p>
+          <dl class="update-metadata"><dt>Installed version</dt><dd id="update-current-version">—</dd><dt>Update source</dt><dd id="update-repository">—</dd><dt>Channel</dt><dd id="update-channel">—</dd><dt>Last checked</dt><dd id="update-checked-at">Not yet checked</dd></dl>
+          <p id="update-operation-note" class="update-operation-note hidden">Finish the current operation before restarting to update.</p>
+          <div class="update-actions"><button class="button secondary" id="update-check-button" disabled><svg aria-hidden="true"><use href="#i-refresh"/></svg>Check for updates</button><button class="button primary hidden" id="update-install-button">Restart to update</button></div>
+          <details id="update-notes" class="update-notes hidden"><summary>Release notes</summary><pre id="update-release-notes"></pre></details>
+        </div>
+      </div>
+      <div class="panel about-panel"><div class="panel-heading"><h2>About Uninstallr</h2><span class="pill" id="about-release">DEVELOPMENT</span></div><p>A dedicated Windows application manager built with Electron, Node.js, and a local Python helper.</p><dl><dt>Version</dt><dd id="about-version">Checking…</dd><dt>Environment</dt><dd id="about-environment">Checking…</dd><dt>Helper</dt><dd id="about-helper">Connecting…</dd></dl><p class="about-note">This is an early development build. Windows execution and installer compatibility require validation on a test machine.</p></div></div>
+    </section>
+    <footer class="page-footer"><span id="footer-status"><span class="status-dot"></span>Inventory stays on your device</span><span>Thoughtful cleanup. Your call.</span></footer>
+  </main>
+
+  <dialog id="plan-dialog" aria-labelledby="plan-title"><form method="dialog" class="dialog-top"><span class="dialog-eyebrow">REVIEW YOUR SELECTION</span><button class="icon-button" aria-label="Close uninstall review"><svg><use href="#i-close"/></svg></button></form><div class="dialog-body"><h2 id="plan-title">Ready to uninstall?</h2><p id="plan-description">Review the applications and commands below before continuing.</p><div class="plan-controls"><label><input type="checkbox" id="silent-toggle">Use quiet mode where supported</label><span>Off by default</span></div><div id="plan-warnings"></div><div id="plan-items"></div><div id="plan-note" class="inline-note"><svg><use href="#i-info"/></svg><span>The desktop confirmation is the final step. App data may be removed by the app’s own uninstaller.</span></div></div><div class="dialog-footer"><button class="button secondary" id="cancel-plan">Cancel</button><button class="button primary" id="confirm-plan">Continue to confirmation<svg><use href="#i-arrow"/></svg></button></div></dialog>
+  <div id="toast" class="toast hidden" role="status"><svg><use href="#i-check"/></svg><span></span></div>
+</body>
+</html>

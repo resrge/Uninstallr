@@ -1,0 +1,23 @@
+[CmdletBinding()]
+param([switch]$Demo)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$projectRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'python-tools.ps1')
+$null = Assert-UninstallrNode
+$null = Get-UninstallrPython -ProjectRoot $projectRoot
+$npm = Get-Command 'npm.cmd' -CommandType Application -ErrorAction SilentlyContinue
+if (-not $npm) { throw 'npm.cmd was not found. Install Node.js and reopen PowerShell.' }
+if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'node_modules\electron\package.json'))) {
+    throw 'Dependencies are missing. Run .\scripts\setup.ps1 or npm install first.'
+}
+Push-Location -LiteralPath $projectRoot
+try {
+    if ($Demo) { & $npm.Source run demo }
+    else { & $npm.Source start }
+    if ($LASTEXITCODE -ne 0) { throw 'Uninstallr exited with an error. Review the output above.' }
+}
+finally {
+    Pop-Location
+}
