@@ -5,10 +5,11 @@
   const sample = !window.uninstallr;
   const api = window.uninstallr || window.createUninstallrSampleBridge();
   const sourceNames = {win32:'Windows',store:'Store',winget:'WinGet'};
+  const catalog = window.UninstallrCatalog;
   const scopeNames = {user:'Current user',machine:'All users',unknown:'Unknown'};
   const state = {
     info:null, inventory:null, history:[], unsavedResults:[], leftovers:null, page:'installed', source:'native',
-    selected:new Set(), focused:null, query:'', scope:'all', sort:'name', busy:false,
+    selected:new Set(), focused:null, query:'', scope:'all', sort:'name', group:'family', collapsed:new Set(), keepIds:new Set(), busy:false,
     planning:false, scanBusy:false, starting:false, running:false, stopping:false,
     plan:null, planIds:[], scanIds:[], latestCompleted:[], queueCount:0, queueFinished:0, toastTimer:null,
   };
@@ -60,6 +61,7 @@
     else banner.classList.add('hidden');
     if(!info.helperReady)error(info.helperError||'The local helper is unavailable. Reinstall or rebuild Uninstallr, then restart it.');
     if(info.storageWarning)error(info.storageWarning);
+    state.keepIds = new Set(info.settings?.keepAppIds || []);
     $('winget-toggle').checked=Boolean(info.settings?.includeWinget);
   }
   async function loadInfo(){
@@ -87,6 +89,7 @@
       .filter(app=>!query||[app.name,app.publisher,app.version,app.identity].some(v=>String(v||'').toLocaleLowerCase().includes(query)))
       .sort((a,b)=>state.sort==='size'?(finiteSize(b)?b.sizeBytes:-1)-(finiteSize(a)?a.sizeBytes:-1)||a.name.localeCompare(b.name):state.sort==='date'?(Date.parse(b.installedAt)||0)-(Date.parse(a.installedAt)||0)||a.name.localeCompare(b.name):a.name.localeCompare(b.name));
   }
+  function isCollapsed(app) { const label=catalog.groupLabel(app,state.group);return label!==null && state.collapsed.has(label); }
   function renderInventory(){
     const native=apps().filter(a=>a.source!=='winget');
     const known=native.filter(finiteSize);const selected=selectedApps();
@@ -99,10 +102,22 @@
     for(const source of ['native','win32','store','winget'])$('count-'+source).textContent=String(source==='native'?native.length:apps().filter(a=>a.source===source).length);
     $('scan-time').textContent=state.inventory?`${sample?'Preview loaded':'Last refreshed'} ${formatTime(state.inventory.scannedAt)}`:'Not scanned yet';
     const filtered=filteredApps();$('apps-body').replaceChildren();
-    for(const app of filtered){
+    let lastGroup = null;
+    for(const app of (state.group==='none'?filtered:[...filtered].sort((a,b)=>catalog.groupLabel(a,state.group).localeCompare(catalog.groupLabel(b,state.group)) || a.name.localeCompare(b.name)))){
+      const groupName = catalog.groupLabel(app,state.group);
+      if (groupName && groupName !== lastGroup) {
+        lastGroup = groupName;
+        const heading=el('tr','group-heading');const cell=el('td');cell.colSpan=5;
+        const toggle=el('button','group-toggle',`${state.collapsed.has(groupName)?'▸':'▾'}  ${groupName}`);
+        const count=filtered.filter(item=>catalog.groupLabel(item,state.group)===groupName).length;
+        toggle.append(el('span','group-count',`${count} ${count===1?'item':'items'}`));
+        toggle.addEventListener('click',()=>{if(state.collapsed.has(groupName))state.collapsed.delete(groupName);else state.collapsed.add(groupName);renderInventory();});
+        cell.append(toggle);heading.append(cell);$('apps-body').append(heading);
+      }
+      if (groupName && state.collapsed.has(groupName)) continue;
       const row=el('tr',`app-row${app.id===state.focused?' focused':''}${state.selected.has(app.id)?' selected':''}${!app.canUninstall?' protected':''}`);row.dataset.id=app.id;
-      const checkCell=el('td','check-cell');const check=document.createElement('input');check.type='checkbox';check.checked=state.selected.has(app.id);check.disabled=!app.canUninstall||!canAct();check.setAttribute('aria-label',`Select ${app.name}`);if(!app.canUninstall)check.title=app.reason||'Not available for removal';check.addEventListener('change',()=>toggleSelection(app.id,check.checked));checkCell.append(check);
-      const appCell=el('td');const group=el('div','app-cell');const appText=el('div','app-text');const name=el('div','app-name',app.name);name.title=app.name;const meta=el('div','app-meta');meta.append(document.createTextNode(shortPublisher(app.publisher)),el('span','dot','·'),document.createTextNode(text(app.version)));appText.append(name,meta);group.append(avatar(app),appText);appCell.append(group);
+      const checkCell=el('td','check-cell');const check=document.createElement('input');check.type='checkbox';check.checked=state.selected.has(app.id);check.disabled=!app.canUninstall||state.keepIds.has(app.id)||!canAct();check.setAttribute('aria-label',`Select ${app.name}`);if(!app.canUninstall)check.title=app.reason||'Not available for removal';check.addEventListener('change',()=>toggleSelection(app.id,check.checked));checkCell.append(check);
+      const appCell=el('td');const group=el('div','app-cell');const appText=el('div','app-text');const name=el('div','app-name',app.name);name.title=app.name;if(state.keepIds.has(app.id))name.append(el('span','keep-inline','KEEP')); const meta=el('div','app-meta');meta.append(document.createTextNode(shortPublisher(app.publisher)),el('span','dot','·'),document.createTextNode(text(app.version)));appText.append(name,meta);group.append(avatar(app),appText);appCell.append(group);
       const size=el('td','app-size',formatBytes(app.sizeBytes));size.title=finiteSize(app)?'Size reported by the installer; not necessarily reclaimable storage.':'No size reported';
       const source=el('td');source.append(el('span',`source-pill ${app.source}`,sourceNames[app.source]||app.source));
       const arrow=el('td');const glyph=icon(app.canUninstall?'chevron':'lock');glyph.classList.add(app.canUninstall?'row-chevron':'row-lock');arrow.append(glyph);
@@ -118,7 +133,7 @@
     const sources=(state.inventory?.sources||[]).filter(s=>s.status!=='ready' && s.status!=='skipped' && (state.source==='native'?s.id!=='winget':s.id===state.source));
     if(state.source==='winget'){const wg=(state.inventory?.sources||[]).find(s=>s.id==='winget'&&s.status==='skipped');if(wg)sources.push(wg);}
     $('source-notice').classList.toggle('hidden',sources.length===0);$('source-notice').querySelector('span').textContent=sources.map(s=>`${s.label||s.id}: ${s.message||s.status}`).join(' ');
-    renderDetails();renderSelection();updateControls();
+    renderDetails();renderSelection();renderRecommendations();updateControls();
   }
   function renderDetails(){
     const app=findApp(state.focused);$('details-empty').classList.toggle('hidden',Boolean(app));$('details-content').classList.toggle('hidden',!app);if(!app)return;
@@ -127,12 +142,43 @@
     const data=el('dl','detail-data');for(const [label,value]of [['Version',text(app.version)],['Reported size',finiteSize(app)?formatBytes(app.sizeBytes):'Unknown'],['Scope',scopeNames[app.scope]||text(app.scope)],['Install / service date',formatDate(app.installedAt)]])data.append(el('dt',null,label),el('dd',null,value));target.append(data);
     const location=el('div','detail-location');const label=el('div','detail-location-label');label.append(icon('folder'),document.createTextNode('INSTALL LOCATION'));location.append(label,el('code',null,app.installLocation||'No installation folder reported'));target.append(location);
     const note=el('div',`detail-notice${app.canUninstall?'':' protected-note'}`);note.append(icon(app.canUninstall?'shield':'lock'),document.createTextNode(app.canUninstall?'The registered uninstaller handles removal. Your selected apps run one at a time.':app.reason||'This application is protected or has no supported uninstall command.'));target.append(note);
-    const select=el('button',`button full ${state.selected.has(app.id)?'secondary':'primary'}`,state.selected.has(app.id)?'Remove from selection':'Select for uninstall');select.disabled=!app.canUninstall||!canAct();select.addEventListener('click',()=>toggleSelection(app.id,!state.selected.has(app.id)));select.append(icon(state.selected.has(app.id)?'close':'arrow'));target.append(select);
+    const info=catalog.classify(app), guidance=catalog.recommendation(app,state.keepIds.has(app.id));
+    const explanation=el('div','classification-panel');explanation.append(el('span','class-label',info.category+' · '+info.evidence),el('h3',null,info.family),el('p',null,info.summary),el('strong',null,guidance.status),el('p',null,guidance.detail));target.append(explanation);
+    const keepButton=el('button','button full secondary',state.keepIds.has(app.id)?'Remove Always keep':'Mark Always keep');
+    keepButton.disabled=busy();keepButton.addEventListener('click',()=>setKeep(app,!state.keepIds.has(app.id)));target.append(keepButton);
+    const select=el('button',`button full ${state.selected.has(app.id)?'secondary':'primary'}`,state.selected.has(app.id)?'Remove from selection':'Select for uninstall');select.disabled=!app.canUninstall||state.keepIds.has(app.id)||!canAct();select.addEventListener('click',()=>toggleSelection(app.id,!state.selected.has(app.id)));select.append(icon(state.selected.has(app.id)?'close':'arrow'));target.append(select);
     target.append(el('p','detail-inspection-note','Path inspection becomes available after a verified removal in this session.'));
     const identity=el('div','detail-identity');identity.append(el('strong',null,'SOURCE IDENTITY'),document.createTextNode(text(app.identity)));target.append(identity);
   }
+  async function setKeep(app, keep) {
+    if(busy())return;
+    try {
+      const result=await api.setKeepPreference({appId:app.id,keep});
+      state.keepIds=new Set(result.keepAppIds);
+      state.info.settings.keepAppIds=[...state.keepIds];
+      if(keep)state.selected.delete(app.id);
+      renderInventory();renderRecommendations();toast(keep?`${app.name} added to Always keep.`:`${app.name} removed from Always keep.`);
+    } catch(err) { error(safeError(err)); }
+  }
+  function renderRecommendations() {
+    const list=$('recommendations-list'), stats=$('recommendation-stats');
+    if(!list)return;
+    list.replaceChildren();stats.replaceChildren();
+    const native=apps().filter(app=>app.source!=='winget');
+    const states=new Map(native.map(app=>[app.id,catalog.recommendation(app,state.keepIds.has(app.id))]));
+    for(const [label,count] of [['Always keep',native.filter(a=>state.keepIds.has(a.id)).length],['Recommended to keep',native.filter(a=>states.get(a.id).status==='Recommended to keep').length],['Protected / unavailable',native.filter(a=>!a.canUninstall).length],['Usage unknown',native.filter(a=>states.get(a.id).status==='Usage unknown').length]]) {
+      const tile=el('div','recommendation-stat');tile.append(el('strong',null,String(count)),el('span',null,label));stats.append(tile);
+    }
+    if(!native.length){showEmpty(list,'No inventory yet','Refresh the installed-app list to see guidance.','grid');return;}
+    for(const app of [...native].sort((a,b)=>a.name.localeCompare(b.name))){
+      const rec=states.get(app.id),info=catalog.classify(app);
+      const card=el('div','recommendation-item');const words=el('div','recommendation-copy');words.append(el('strong',null,app.name),el('span','class-label',info.category+' · '+info.family),el('p',null,`${rec.status}: ${rec.detail}`));
+      const button=el('button','button small secondary',state.keepIds.has(app.id)?'Unmark keep':'Always keep');button.disabled=busy();button.addEventListener('click',()=>setKeep(app,!state.keepIds.has(app.id)));
+      card.append(words,button);list.append(card);
+    }
+  }
   function toggleSelection(id,selected){
-    if(!canAct())return;const app=findApp(id);if(!app||!app.canUninstall)return;
+    if(!canAct())return;const app=findApp(id);if(!app||!app.canUninstall||state.keepIds.has(id))return;
     if(selected){
       if(state.selected.size>=50){toast('Review up to 50 applications per batch.');renderInventory();return;}
       const kinds=new Set(selectedApps().map(a=>a.source==='winget'?'winget':'native'));const kind=app.source==='winget'?'winget':'native';
@@ -150,7 +196,7 @@
   }
   function updateControls(){
     window.uninstallrUpdates?.setOperationBusy(busy());
-    const active=canAct();const selected=selectedApps();const filtered=filteredApps().filter(a=>a.canUninstall);
+    const active=canAct();const selected=selectedApps();const filtered=filteredApps().filter(a=>a.canUninstall&&!state.keepIds.has(a.id)&&!isCollapsed(a));
     $('refresh-button').disabled=!active;
     $('export-button').disabled=!active || (state.page==='installed'&&!state.inventory) || (state.page==='activity'&&!state.history.length) || (state.page==='leftovers'&&!state.leftovers);
     $('export-button').classList.toggle('hidden',state.page==='settings');
@@ -165,14 +211,15 @@
     $('stop-button').replaceChildren(icon('stop'),document.createTextNode(state.stopping?'Stopping after current':'Stop after current'));
     $('confirm-plan').disabled=state.planning||state.starting||!state.plan;
     $('silent-toggle').disabled=state.planning||state.starting;
-    document.querySelectorAll('#apps-body input[type=checkbox]').forEach(input=>{const app=findApp(input.closest('tr').dataset.id);input.disabled=!active||!app?.canUninstall;});
+    document.querySelectorAll('#apps-body input[type=checkbox]').forEach(input=>{const app=findApp(input.closest('tr').dataset.id);input.disabled=!active||!app?.canUninstall||state.keepIds.has(app.id);});
   }
   function setPage(page){
-    const pages={installed:['Installed apps','See what’s installed. Choose what stays.'],leftovers:['Leftovers','Inspect what an application may leave behind.'],activity:['Activity','A clear record of every uninstall attempt.'],settings:['Settings','A few thoughtful defaults. Everything in your control.']};
+    const pages={installed:['Installed apps','See what’s installed. Choose what stays.'],recommendations:['Recommendations','Understand components and review what should stay.'],leftovers:['Leftovers','Inspect what an application may leave behind.'],activity:['Activity','A clear record of every uninstall attempt.'],settings:['Settings','A few thoughtful defaults. Everything in your control.']};
     if(!pages[page])return;state.page=page;
     document.querySelectorAll('.page').forEach(node=>node.classList.toggle('hidden',node.id!==`page-${page}`));
     document.querySelectorAll('.nav-item').forEach(node=>{const active=node.dataset.page===page;node.classList.toggle('active',active);if(active)node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');});
     $('page-title').textContent=pages[page][0];$('page-description').textContent=pages[page][1];
+    if(page==='recommendations')renderRecommendations();
     if(page==='activity'){$('activity-dot').classList.add('hidden');loadHistory();}
     if(page==='leftovers')renderSelection();updateControls();
   }
@@ -279,9 +326,10 @@
   document.querySelectorAll('.source-tab').forEach(node=>node.addEventListener('click',()=>{state.source=node.dataset.source;document.querySelectorAll('.source-tab').forEach(tab=>{const active=tab===node;tab.classList.toggle('active',active);tab.setAttribute('aria-selected',String(active));});renderInventory();}));
   $('search').addEventListener('input',()=>{state.query=$('search').value;renderInventory();});
   $('scope-filter').addEventListener('change',()=>{state.scope=$('scope-filter').value;renderInventory();});
+  $('group-select').addEventListener('change',()=>{state.group=$('group-select').value;state.collapsed.clear();renderInventory();});
   $('sort-select').addEventListener('change',()=>{state.sort=$('sort-select').value;renderInventory();});
   $('select-all').addEventListener('change',()=>{
-    if(!canAct())return;const checked=$('select-all').checked;const visible=filteredApps().filter(a=>a.canUninstall);
+    if(!canAct())return;const checked=$('select-all').checked;const visible=filteredApps().filter(a=>a.canUninstall&&!state.keepIds.has(a.id)&&!isCollapsed(a));
     if(!checked){visible.forEach(a=>state.selected.delete(a.id));renderInventory();return;}
     const currentKind=selectedApps()[0]?.source==='winget'?'winget':'native';const desiredKind=state.source==='winget'?'winget':'native';
     if(state.selected.size&&currentKind!==desiredKind){error('Clear the current selection before choosing apps from an alternate WinGet/native view.');renderInventory();return;}

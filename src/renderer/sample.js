@@ -34,6 +34,7 @@ window.createUninstallrSampleBridge = function createUninstallrSampleBridge() {
   const snapshots = new Map([...apps,...winget].map(app=>[app.id,{...app}]));
   const removedThisSession = new Set();
   let includeWinget = false;
+  let keepAppIds = [];
   let running = false;
   let stopping = false;
   let plan = null;
@@ -47,7 +48,7 @@ window.createUninstallrSampleBridge = function createUninstallrSampleBridge() {
 
   return Object.freeze({
     sample: true,
-    async getInfo() { return {version: 'Sample preview', platform: 'browser preview', demo: true, helperReady: true, helperError: null, settings: {includeWinget}}; },
+    async getInfo() { return {version: 'Sample preview', platform: 'browser preview', demo: true, helperReady: true, helperError: null, settings: {includeWinget,keepAppIds}}; },
     async getInventory(options = {}) {
       if (running) throw new Error('Wait for the sample queue to finish.');
       if (typeof options.includeWinget === 'boolean') includeWinget = options.includeWinget;
@@ -62,6 +63,7 @@ window.createUninstallrSampleBridge = function createUninstallrSampleBridge() {
       if (running) throw new Error('Wait for the sample queue to finish.');
       const selected = appIds.map(id => all().find(a => a.id === id));
       if (!selected.length || selected.some(a=>!a || !a.canUninstall)) throw new Error('Choose available, removable sample applications.');
+      if(selected.some(a=>keepAppIds.includes(a.id))) throw new Error('Unmark Always keep before uninstall review.');
       if (selected.some(a=>a.source==='winget') && selected.some(a=>a.source!=='winget')) throw new Error('WinGet and native entries need separate review batches.');
       plan = {planId:`sample-plan-${Date.now()}`,createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+600000).toISOString(),
         warnings:['This is a UI simulation. No applications or files on your computer will be changed.'],
@@ -91,6 +93,7 @@ window.createUninstallrSampleBridge = function createUninstallrSampleBridge() {
       },25);
       return {started:true};
     },
+    async setKeepPreference({appId,keep}) { if(running)throw new Error('Queue is running.');if(!all().some(a=>a.id===appId))throw new Error('Unknown application.');keepAppIds=keep?[...new Set([...keepAppIds,appId])]:keepAppIds.filter(id=>id!==appId);plan=null;return {keepAppIds:clone(keepAppIds)}; },
     async stopQueue() { stopping=true; return {stopping:running}; },
     async getHistory() { return clone(history); },
     async scanLeftovers({appIds}) {

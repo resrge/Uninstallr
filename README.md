@@ -1,6 +1,6 @@
 # Uninstallr
 
-**0.1.0-alpha.3 · Windows desktop source project · Rust helper**
+**0.1.0-alpha.4 · Windows desktop source project · Rust helper**
 
 A dedicated Windows application manager built with **Electron + Node.js + Rust**. The alpha.2 release ported the native helper from Python to Rust, including Windows inventory, reviewed uninstall plans, execution, verification, and conservative leftover inspection. This alpha.3 revision adds Windows UAC consent for reviewed vendor uninstallers that require administrator permission. The Electron interface, Inno Setup 7 installer, and GitHub release updater keep their existing contracts. This source revision needs the Windows checks described in [WINDOWS-VALIDATION.md](docs/WINDOWS-VALIDATION.md).
 
@@ -8,7 +8,7 @@ A dedicated Windows application manager built with **Electron + Node.js + Rust**
 
 For an existing checkout, copy this revision's source into the same project folder and **keep its `.git` directory**. The build moves only the obsolete Python helper sources, tests, and build scripts into `build/legacy-python-backup/migration-*` before recording the source for publication. Those backups preserve local edits and are excluded from Git and packaging. It does not remove a Python installation or your old `.venv`.
 
-This revision is already versioned **0.1.0-alpha.3**, so it can follow alpha.1 or alpha.2. Use a higher version if alpha.3 has already been published. A prior completed build's `--publish-only` receipt belongs to its original source; finish any pending publication before replacing that source.
+This revision is already versioned **0.1.0-alpha.4**, so it can follow alpha.1 or alpha.2. Use a higher version if alpha.3 has already been published. A prior completed build's `--publish-only` receipt belongs to its original source; finish any pending publication before replacing that source.
 
 Extract the source ZIP into a normal development folder, such as `C:\Projects\Uninstallr`. Keep the complete directory together.
 
@@ -226,3 +226,5 @@ The app stores its settings and history under Electron's normal per-user applica
 - [GitHub Releases API](https://docs.github.com/en/rest/releases/releases)
 
 Prepared November 30, 2026.
+
+See [Alpha 4 features and limits](docs/ALPHA4.md) for grouping, explanations, and persistent Always keep preferences.

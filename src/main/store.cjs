@@ -8,7 +8,7 @@ class StateStore {
   constructor(directory) {
     this.directory = directory;
     this.history = [];
-    this.settings = { includeWinget: false, updateAutoCheck: true };
+    this.settings = { includeWinget: false, updateAutoCheck: true, keepAppIds: [] };
     this.warning = null;
     this.historyWritable = true;
   }
@@ -28,8 +28,9 @@ class StateStore {
           this.history = value.slice(-500);
         } else {
           if (!value || typeof value.includeWinget !== 'boolean') throw new Error('Invalid settings file.');
+          if (value.keepAppIds !== undefined && (!Array.isArray(value.keepAppIds) || value.keepAppIds.length > 5000 || value.keepAppIds.some(id => typeof id !== 'string' || id.length > 300 || !id.length))) throw new Error('Invalid kept application list.');
           if (value.updateAutoCheck !== undefined && typeof value.updateAutoCheck !== 'boolean') throw new Error('Invalid automatic update preference.');
-          this.settings = { includeWinget: value.includeWinget, updateAutoCheck: value.updateAutoCheck !== false };
+          this.settings = { includeWinget: value.includeWinget, updateAutoCheck: value.updateAutoCheck !== false, keepAppIds: value.keepAppIds || [] };
         }
       } catch (error) {
         if (error.code !== 'ENOENT') {
@@ -69,7 +70,8 @@ class StateStore {
   async saveSettings(value) {
     const next = {
       includeWinget: value.includeWinget === undefined ? this.settings.includeWinget : value.includeWinget === true,
-      updateAutoCheck: value.updateAutoCheck === undefined ? this.settings.updateAutoCheck : value.updateAutoCheck === true
+      updateAutoCheck: value.updateAutoCheck === undefined ? this.settings.updateAutoCheck : value.updateAutoCheck === true,
+      keepAppIds: value.keepAppIds === undefined ? this.settings.keepAppIds : value.keepAppIds
     };
     await this.atomicWrite('settings', next);
     this.settings = next;

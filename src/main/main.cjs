@@ -107,8 +107,23 @@ function registerHandlers() {
     return result;
   }));
 
+  bind('keep-preference', async params => {
+    assertIdle();
+    if (!params || typeof params !== 'object' || Array.isArray(params) ||
+        typeof params.appId !== 'string' || typeof params.keep !== 'boolean') throw new Error('Invalid keep preference.');
+    const item = lastInventory?.apps?.find(app => app.id === params.appId);
+    if (!item) throw new Error('Refresh the inventory before changing this preference.');
+    const ids = new Set(state.settings.keepAppIds || []);
+    if (params.keep) ids.add(item.id); else ids.delete(item.id);
+    if (ids.size > 5000) throw new Error('The kept-app list is full.');
+    await state.saveSettings({ keepAppIds: [...ids] });
+    plans.clear();
+    return { keepAppIds: [...ids] };
+  });
+
   bind('plan', params => withHelper(async () => {
     const options = validate.planParams(params);
+    if (options.appIds.some(id => (state.settings.keepAppIds || []).includes(id))) throw new Error('An application is marked Always keep. Remove that preference before planning its uninstall.');
     const result = await helper.request('plan', options, 60000);
     if (!result || typeof result.planId !== 'string' || !Array.isArray(result.items) || !result.items.length ||
         result.items.length > 50 || !Number.isFinite(Date.parse(result.expiresAt))) {
@@ -128,6 +143,7 @@ function registerHandlers() {
     assertIdle();
     const { planId } = validate.planIdParams(params);
     const plan = plans.get(planId);
+    if (plan?.items?.some(item => (state.settings.keepAppIds || []).includes(item.appId))) throw new Error('The selection now contains an Always keep application. Review the selection again.');
     if (!plan || Date.now() >= Date.parse(plan.expiresAt)) throw new Error('This plan has expired. Review the selection again.');
     if (!helper.ready) throw new Error('The helper disconnected. Restart the app and review a new plan.');
     confirmationOpen = true;

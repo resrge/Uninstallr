@@ -1,7 +1,7 @@
 {
   "name": "uninstallr",
   "productName": "Uninstallr",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "description": "A local Windows uninstall manager with an Electron interface and native Rust helper.",
   "author": "resrge",
   "repository": {

@@ -33,13 +33,13 @@ test('update preferences survive restart and independent WinGet setting changes'
     await fs.writeFile(path.join(directory, 'settings.json'), JSON.stringify({ includeWinget: true }));
     const store = new StateStore(directory);
     await store.init();
-    assert.deepEqual(store.settings, { includeWinget: true, updateAutoCheck: true });
+    assert.deepEqual(store.settings, { includeWinget: true, updateAutoCheck: true, keepAppIds: [] });
     await store.saveSettings({ updateAutoCheck: false });
     assert.equal(store.settings.includeWinget, true);
     await store.saveSettings({ includeWinget: false });
     const restored = new StateStore(directory);
     await restored.init();
-    assert.deepEqual(restored.settings, { includeWinget: false, updateAutoCheck: false });
+    assert.deepEqual(restored.settings, { includeWinget: false, updateAutoCheck: false, keepAppIds: [] });
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
@@ -143,4 +143,19 @@ test('store writes and reads local state; malformed history is preserved and blo
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
+});
+
+test('Always keep identifiers persist without altering discovery or update choices', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'uninstallr-keeps-'));
+  try {
+    const store = new StateStore(directory);
+    await store.init();
+    await store.saveSettings({ keepAppIds: ['win32:entry1','store:entry2'] });
+    await store.saveSettings({ includeWinget: true });
+    await store.saveSettings({ updateAutoCheck: false });
+    const restored = new StateStore(directory); await restored.init();
+    assert.deepEqual(restored.settings, {includeWinget:true, updateAutoCheck:false, keepAppIds:['win32:entry1','store:entry2']});
+    await restored.saveSettings({ keepAppIds: [] });
+    assert.deepEqual(restored.settings.keepAppIds, []);
+  } finally { await fs.rm(directory, {recursive:true,force:true}); }
 });

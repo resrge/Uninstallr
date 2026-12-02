@@ -7,6 +7,7 @@
   <meta name="color-scheme" content="light">
   <title>Uninstallr</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="catalog.js" defer></script>
   <script src="sample.js" defer></script>
   <script src="updates.js" defer></script>
   <script src="app.js" defer></script>
@@ -45,6 +46,7 @@
     <div class="sidebar-label">WORKSPACE</div>
     <nav aria-label="Main navigation">
       <button class="nav-item active" data-page="installed"><svg><use href="#i-grid"/></svg><span>Installed apps</span><span class="nav-count" id="nav-app-count">—</span></button>
+      <button class="nav-item" data-page="recommendations"><svg><use href="#i-shield"/></svg><span>Recommendations</span></button>
       <button class="nav-item" data-page="leftovers"><svg><use href="#i-scan"/></svg><span>Leftovers</span></button>
       <button class="nav-item" data-page="activity"><svg><use href="#i-clock"/></svg><span>Activity</span><span class="nav-dot hidden" id="activity-dot"></span></button>
       <button class="nav-item" data-page="settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
@@ -94,6 +96,7 @@
           <div class="inventory-filters">
             <label class="search-field"><svg><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search apps or publishers…" autocomplete="off" spellcheck="false" aria-label="Search applications"></label>
             <select id="scope-filter" aria-label="Filter by installation scope"><option value="all">All scopes</option><option value="user">Current user</option><option value="machine">All users</option><option value="unknown">Unknown scope</option></select>
+            <select id="group-select" aria-label="Group applications"><option value="family">Product family</option><option value="publisher">Publisher</option><option value="category">Category</option><option value="none">No grouping</option></select>
             <select id="sort-select" aria-label="Sort applications"><option value="name">Name A–Z</option><option value="size">Largest first</option><option value="date">Newest first</option></select>
           </div>
           <div id="winget-note" class="inline-note hidden"><svg><use href="#i-info"/></svg><span>Alternate WinGet records may also appear under Windows or Store. Review them in a separate batch.</span></div>
@@ -115,6 +118,11 @@
       <div id="selection-bar" class="selection-bar hidden"><div><span class="selection-count" id="selection-count">0</span><strong id="selection-label">apps selected</strong><span id="selection-size"></span><button class="text-button" id="clear-selection">Clear</button></div><div><button class="button primary" id="review-button">Review uninstall<svg><use href="#i-arrow"/></svg></button></div></div>
     </section>
 
+    <section class="page hidden" id="page-recommendations" aria-labelledby="page-title">
+      <div class="section-intro"><div class="section-icon"><svg><use href="#i-shield"/></svg></div><div><h2>Evidence before recommendations</h2><p>Alpha 4 uses transparent component rules and your Keep list. Usage monitoring is not active; an app with unknown usage is not assumed unused.</p></div><span class="pill">NO USAGE TRACKING</span></div>
+      <div class="recommendation-stats" id="recommendation-stats"></div>
+      <div class="panel"><div class="panel-heading"><h2>Application guidance</h2><span class="muted">Read-only explanations</span></div><div id="recommendations-list"></div></div>
+    </section>
     <section class="page hidden" id="page-leftovers" aria-labelledby="page-title">
       <div class="section-intro"><div class="section-icon"><svg><use href="#i-scan"/></svg></div><div><h2>Inspect paths after removal</h2><p>Inspect the 50 most recent verified removals from this session. The helper checks their recorded app-owned locations; a candidate path is not proof that it is safe to delete.</p></div><span class="pill">READ ONLY</span></div>
       <div class="panel leftover-controls"><div><h3>Recent verified removals this session</h3><p id="leftover-selection-description">No verified removals yet. Complete an uninstall to make its recorded paths available for inspection.</p></div><div><button class="button secondary" id="choose-apps-button">Installed apps</button><button class="button primary" id="scan-leftovers-button" disabled><svg><use href="#i-scan"/></svg>Inspect recent removals</button></div></div>

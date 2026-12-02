@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('uninstallr', Object.freeze({
   createPlan: options => ipcRenderer.invoke('uninstallr:plan', options),
   runPlan: options => ipcRenderer.invoke('uninstallr:run', options),
   stopQueue: () => ipcRenderer.invoke('uninstallr:stop'),
+  setKeepPreference: options => ipcRenderer.invoke('uninstallr:keep-preference', options),
   getHistory: () => ipcRenderer.invoke('uninstallr:history'),
   scanLeftovers: options => ipcRenderer.invoke('uninstallr:leftovers', options),
   exportReport: options => ipcRenderer.invoke('uninstallr:export', options),
