@@ -1,14 +1,18 @@
 # Uninstallr
 
-**0.1.0-alpha.4 · Windows desktop source project · Rust helper**
+**0.1.0-alpha.5 · Windows desktop source project · Rust helper**
 
 A dedicated Windows application manager built with **Electron + Node.js + Rust**. The alpha.2 release ported the native helper from Python to Rust, including Windows inventory, reviewed uninstall plans, execution, verification, and conservative leftover inspection. This alpha.3 revision adds Windows UAC consent for reviewed vendor uninstallers that require administrator permission. The Electron interface, Inno Setup 7 installer, and GitHub release updater keep their existing contracts. This source revision needs the Windows checks described in [WINDOWS-VALIDATION.md](docs/WINDOWS-VALIDATION.md).
+
+## Alpha.5 updater handoff fix
+
+Alpha.4 can download updates but was observed closing without starting the upgrade. It considered Node's `spawn` event sufficient to exit the application, even though Inno Setup could fail to initialize silently. Alpha.5 adds an `/UPDATEACK` handshake generated after Inno verifies the updater process, and waits for that acknowledgement before calling `app.quit()`. Launch errors, early Setup exit, and missing acknowledgement leave the app open with an error and the log location. **Install alpha.5 manually once from the generated Setup EXE or the GitHub release**, because alpha.4's broken updater cannot reliably apply the fix to itself. The upgraded install then uses the new handoff for later updates.
 
 ## Start here
 
 For an existing checkout, copy this revision's source into the same project folder and **keep its `.git` directory**. The build moves only the obsolete Python helper sources, tests, and build scripts into `build/legacy-python-backup/migration-*` before recording the source for publication. Those backups preserve local edits and are excluded from Git and packaging. It does not remove a Python installation or your old `.venv`.
 
-This revision is already versioned **0.1.0-alpha.4**, so it can follow alpha.1 or alpha.2. Use a higher version if alpha.3 has already been published. A prior completed build's `--publish-only` receipt belongs to its original source; finish any pending publication before replacing that source.
+This revision is already versioned **0.1.0-alpha.5**, following the published alpha.4. Do not publish another installer under the alpha.4 tag. A prior completed build's `--publish-only` receipt belongs to its original source; finish any pending publication before replacing that source.
 
 Extract the source ZIP into a normal development folder, such as `C:\Projects\Uninstallr`. Keep the complete directory together.
 
@@ -150,7 +154,7 @@ To build for local testing without any GitHub operations:
 
 If a default build completes but a subsequent push or upload fails, retry publication with `.\build-installer.cmd --publish-only`. It requires that completed build's saved receipt and unchanged source and release files. Local-only builds do not create a publication receipt. See [GITHUB.md](docs/GITHUB.md) for retry behavior, account troubleshooting, and version bumps.
 
-The builder also produces `dist/Uninstallr-win32-x64/` and `dist/Uninstallr-0.1.0-alpha.3-windows-x64.zip`. To build only those portable outputs, install the Rust/MSVC prerequisites, run `npm.cmd ci`, then `npm.cmd run build:win`. Keep the complete portable directory together, including `resources/helper/uninstallr-helper.exe`, its third-party notices, and `resources/update-config.json`. The Windows helper links the Microsoft C runtime statically. Recipients do not need Python, Rust, Cargo, or a separate Node.js installation.
+The builder also produces `dist/Uninstallr-win32-x64/` and `dist/Uninstallr-0.1.0-alpha.5-windows-x64.zip`. To build only those portable outputs, install the Rust/MSVC prerequisites, run `npm.cmd ci`, then `npm.cmd run build:win`. Keep the complete portable directory together, including `resources/helper/uninstallr-helper.exe`, its third-party notices, and `resources/update-config.json`. The Windows helper links the Microsoft C runtime statically. Recipients do not need Python, Rust, Cargo, or a separate Node.js installation.
 
 The installer targets native Windows 11 x64, defaults to `%LOCALAPPDATA%\Programs\Uninstallr`, and installs for the signed-in user without requesting administrator privileges. It creates a Start Menu entry and Windows uninstall entry; the desktop shortcut and launch-after-install options are unchecked initially. Upgrades retain the installation directory and remove the obsolete, app-owned `resources/helper/_internal` Python runtime only after successful installation. The old app and helper must finish first; a failed or cancelled installation keeps the old runtime available. Removing the app preserves settings, history, exports, and unrelated files.
 
@@ -165,7 +169,7 @@ The stable installer AppId, install directory, helper filename, JSONL methods, a
 The normal builder publishes source and releases to **`resrge/Uninstallr`**. Follow [GITHUB.md](docs/GITHUB.md) for the workflow and recovery commands. For the next update, change the package version, then run the builder again:
 
 ```powershell
-npm.cmd version 0.1.0-alpha.4 --no-git-tag-version
+npm.cmd version 0.1.0-alpha.6 --no-git-tag-version
 .\build-installer.cmd
 ```
 
@@ -173,7 +177,7 @@ The npm version hook synchronizes `helper/Cargo.toml` and the helper's entry in 
 
 In a configured, packaged Windows app, automatic checking is enabled by default. The first check is attempted about **10 seconds after startup**, then every **6 hours while the app is open**; scheduled checks are skipped while an operation or confirmation is active. A newer eligible release downloads automatically. Its expected filename, size, and SHA-256 are checked before the app offers **Restart to update**, and the cached file is checked again before launch. The expected SHA-256 must come from GitHub's asset digest or the release's matching `latest.json`; if both are present they must agree.
 
-You choose when to restart. Update installation is blocked during a scan, confirmation, or uninstall queue. The installer waits for the original app process and helper to exit normally; it does not force-close a running vendor uninstaller. Source runs, demo mode, and browser previews do not check GitHub. Settings provides a manual check and a switch for automatic checking. With the default `auto` channel, alpha builds use preview releases; stable builds use stable releases.
+You choose when to restart. Update installation is blocked during a scan, confirmation, or uninstall queue. Alpha.5 waits for an explicit Inno Setup initialization acknowledgement before closing Electron. If Setup exits early or does not acknowledge startup, Uninstallr stays open and reports the path to its `updates/install.log` diagnostic. The installer then waits for the original app process and helper to exit normally; it does not force-close a running vendor uninstaller. Source runs, demo mode, and browser previews do not check GitHub. Settings provides a manual check and a switch for automatic checking. With the default `auto` channel, alpha builds use preview releases; stable builds use stable releases.
 
 The portable packaged build can also check for updates. **Restart to update** applies the per-user Inno installer in its current application directory and creates the Windows uninstall entry there.
 

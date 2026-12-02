@@ -7,10 +7,10 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0-alpha.4"
+  #define AppVersion "0.1.0-alpha.5"
 #endif
 #ifndef AppVersionNumeric
-  #define AppVersionNumeric "0.1.0.4"
+  #define AppVersionNumeric "0.1.0.5"
 #endif
 #ifndef SourceDir
   #define SourceDir AddBackslash(SourcePath) + "..\dist\Uninstallr-win32-x64"
@@ -132,6 +132,7 @@ var
   UpdateProcessImage: String;
   UpdateProcessAlreadyExited: Boolean;
   UpdateWaitCompleted: Boolean;
+  UpdateReadyFile: String;
 
 { Inno 7's HANDLE is pointer-sized. Windows DWORD and BOOL remain 32-bit in a
   64-bit process; use their built-in API types, not NativeUInt for every field.
@@ -204,7 +205,7 @@ begin
   begin
     ErrorCode := DLLGetLastError;
     if ErrorCode = ErrorInvalidParameter then
-      UpdateProcessAlreadyExited := True
+      Result := ShowStartupError('Uninstallr closed before Setup could verify the update. Start Uninstallr and try again, or run Setup manually.')
     else
       Result := ShowStartupError('Setup could not verify the updater process. Close Uninstallr and start Setup normally. Windows error: ' + UIntToStr(ErrorCode));
     Exit;
@@ -220,7 +221,16 @@ begin
   end;
   SetLength(UpdateProcessImage, ImageLength);
   if CompareText(ExtractFileName(UpdateProcessImage), '{#AppExe}') <> 0 then
+  begin
     Result := ShowStartupError('The updater process is not Uninstallr. Start Setup normally.');
+    Exit;
+  end;
+
+  { Verify that Setup received an acknowledgement path. The acknowledgement
+    itself is delayed until PrepareToInstall has verified the install folder. }
+  UpdateReadyFile := ExpandConstant('{param:UPDATEACK|}');
+  if UpdateReadyFile = '' then
+    Result := ShowStartupError('The updater handshake is missing. Restart the update from Uninstallr.');
 end;
 
 function UpdateProcessExited: Boolean;
@@ -248,6 +258,17 @@ begin
     (CompareText(UpdateProcessImage, ExpandConstant('{app}\{#AppExe}')) <> 0) then
   begin
     Result := 'The selected installation folder does not match the running Uninstallr application. Start the update again from that application.';
+    Exit;
+  end;
+
+  { The old app must not quit until Setup has passed initialization and
+    verified its target installation path. Acknowledge at the final handoff,
+    then wait for that process to exit. Silent Setup errors before this point
+    will leave Electron open and visible instead of appearing to do nothing. }
+  if not SaveStringToFile(UpdateReadyFile,
+    'READY:' + ExpandConstant('{param:UPDATEPID|}'), False) then
+  begin
+    Result := 'Setup could not confirm it is ready to update. Check the update log and try again.';
     Exit;
   end;
 

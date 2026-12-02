@@ -277,13 +277,15 @@ class UpdateService extends EventEmitter {
         throw new Error('The downloaded installer changed after verification. Check for updates again.');
       }
       const log = path.join(this.cacheDirectory, 'install.log');
+      const acknowledgement = path.join(this.cacheDirectory, `setup-ready-${randomUUID()}.txt`);
+      await fsp.mkdir(this.cacheDirectory, { recursive: true });
       this.patch({ status: 'installing', error: null, message: 'Starting the installer. Uninstallr will close and reopen after the update.' });
       await this.launchInstaller(this.file, ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
-        `/UPDATEPID=${processId}`, '/RELAUNCH', `/DIR=${installDirectory}`, `/LOG=${log}`]);
+        `/UPDATEPID=${processId}`, `/UPDATEACK=${acknowledgement}`, '/RELAUNCH', `/DIR=${installDirectory}`, `/LOG=${log}`], { acknowledgement, expected: `READY:${processId}`, log });
       return { started: true };
     } catch (error) {
       this.file = null;
-      this.patch({ status: 'error', error: error.message, message: 'The update installer could not start. Check for updates to try again.' });
+      this.patch({ status: 'error', error: error.message, message: 'Setup did not confirm startup. Uninstallr remains open; check the update log and try again.' });
       throw error;
     } finally {
       this.installPending = false;

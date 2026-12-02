@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, session } = require('electron
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
-const { spawn } = require('node:child_process');
+const { launchVerifiedInstaller } = require('./update-launch.cjs');
 const { HelperClient } = require('./helper-client.cjs');
 const { StateStore } = require('./store.cjs');
 const { UninstallQueue } = require('./queue.cjs');
@@ -264,11 +264,7 @@ if (!app.requestSingleInstanceLock({ demo })) {
       cacheDirectory: path.join(app.getPath('userData'), 'updates'),
       enabled: app.isPackaged && process.platform === 'win32' && process.arch === 'x64' && !demo,
       autoCheck: state.settings.updateAutoCheck,
-      launchInstaller: (filename, args) => new Promise((resolve, reject) => {
-        const child = spawn(filename, args, { shell: false, detached: true, stdio: 'ignore', windowsHide: false });
-        child.once('error', reject);
-        child.once('spawn', () => { child.unref(); resolve(); });
-      })
+      launchInstaller: (filename, args, options) => launchVerifiedInstaller(filename, args, options)
     });
     updater.on('state', payload => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('uninstallr:update-event', payload);
